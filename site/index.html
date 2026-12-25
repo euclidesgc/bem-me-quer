@@ -63,6 +63,8 @@
  <div class="actions"><button class="btn" type="submit" id="submit">Salvar</button><button class="btn soft" type="button" id="cancel">Cancelar</button><button class="btn soft push" type="button" id="del">Excluir</button></div>
 </form></dialog>
 
+<dialog id="unsaved" aria-labelledby="unsavedTitle" aria-describedby="unsavedText"><div class="ask"><h2 id="unsavedTitle">Sair sem salvar?</h2><p id="unsavedText"></p><button class="btn" id="keepEditing" autofocus>Continuar editando</button><button class="btn soft" id="discard">Sair sem salvar</button></div></dialog>
+
 <dialog id="oracle" aria-labelledby="orTitle"><div class="oracle"><h2 id="orTitle">Deixa a flor decidir</h2><p>Tire as pétalas uma a uma. A última escolhe.</p><div class="say" id="say" aria-live="polite"></div><div id="orFlower"></div><div class="row"><button class="btn" id="pluck">Tirar uma pétala</button><button class="btn soft" id="orClose">Fechar</button></div></div></dialog>
 <div class="toast" id="toast" role="status" hidden></div>
 

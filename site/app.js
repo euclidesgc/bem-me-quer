@@ -6,7 +6,7 @@ let advices=[],counselors=[],list=[],picked=null,draft=null,isNew=false,petals=0
 function local(){try{return(JSON.parse(localStorage.getItem(KEY))||[]).map(clean).filter(Boolean)}catch(e){return[]}}
 async function api(...args){try{return await request(...args)}catch(e){if(e.status===401)e.message="Sua sessão terminou. Entre de novo em outra aba e repita.";throw e}}
 const SEEN="bem-me-quer.pitacos-lidos",VIEWS=["jardim","pitacos","comparar","conselheiros"];
-let view="jardim",shown=new Set(),returnTo=null;
+let view="jardim",shown=new Set(),returnTo=null,original=null;
 const adviceKey=x=>[x.counselorId,x.suitorId,x.updatedAt].join("/");
 function seen(){try{return new Set(JSON.parse(localStorage.getItem(SEEN))||[])}catch(e){return new Set()}}
 const unread=()=>{const s=seen();return advices.filter(x=>!s.has(adviceKey(x)))};
@@ -87,7 +87,12 @@ function open(p){
  $("prosText").value=$("consText").value="";$("prosW").value=$("consW").value="1";
  document.querySelectorAll("#colors input").forEach(i=>i.checked=i.value===draft.color);
  CRIT.forEach(([k])=>$("r-"+k).value=draft.r[k]);
- $("name").removeAttribute("aria-invalid");preview();items("pros");items("cons");showDialog("editor");$("editor").scrollTop=0;
+ $("name").removeAttribute("aria-invalid");preview();items("pros");items("cons");original=JSON.stringify(draft);showDialog("editor");$("editor").scrollTop=0;
+}
+const unsaved=()=>original!==null&&(JSON.stringify(draft)!==original||!!$("prosText").value.trim()||!!$("consText").value.trim());
+function leaveEditor(){
+ if(!unsaved()){$("editor").close();return}
+ $("unsavedText").textContent="O que você mudou em "+(draft.name.trim()||"nova flor")+" será perdido.";$("unsaved").close();$("unsaved").showModal();
 }
 function preview(){
  const s=score(draft);$("edTitle").textContent=draft.name.trim()||"Nova flor";$("edFlower").innerHTML=flower(draft,s);
@@ -109,12 +114,17 @@ $("garden").onclick=$("compostList").onclick=$("feed").onclick=e=>{const b=e.tar
 $("news").onclick=()=>location.hash="pitacos";
 const cardNav=$("nav").cloneNode(true);cardNav.removeAttribute("id");cardNav.hidden=false;$("card").append(cardNav);
 cardNav.onclick=e=>{const a=e.target.closest("[data-go]");if(a&&a.dataset.go===view){e.preventDefault();$("card").close()}};
-$("editor").addEventListener("close",()=>{const p=list.find(q=>q.id===returnTo);returnTo=null;if(p)openCard(p)});
+$("editor").addEventListener("close",()=>{
+ // O navegador pode fechar à força numa segunda tentativa seguida de Esc ou voltar.
+ if(unsaved()){showDialog("editor");leaveEditor();return}
+ const p=list.find(q=>q.id===returnTo);returnTo=null;if(p)openCard(p)});
 const DIALOGS=["card","editor","oracle"];
-document.querySelectorAll("[data-back]").forEach(b=>b.onclick=()=>b.closest("dialog").close());
+document.querySelectorAll("[data-back]").forEach(b=>b.onclick=()=>b.closest("dialog")===$("editor")?leaveEditor():b.closest("dialog").close());
 $("card").addEventListener("click",e=>{if(e.target===$("card"))$("card").close()});
 DIALOGS.forEach(d=>$(d).addEventListener("close",()=>{if(!DIALOGS.some(x=>$(x).open)&&history.state?.dialog)history.back()}));
-addEventListener("popstate",()=>{if(!history.state?.dialog)DIALOGS.forEach(d=>{if($(d).open)$(d).close()})});
+addEventListener("popstate",()=>{
+ if($("editor").open&&unsaved()){history.pushState({dialog:true},"");if($("unsaved").open)$("unsaved").close();else leaveEditor();return}
+ if(!history.state?.dialog)DIALOGS.forEach(d=>{if($(d).open)$(d).close()})});
 addEventListener("hashchange",()=>{if(!$("main").hidden)go(true)});
 $("form").addEventListener("input",e=>{const t=e.target;if(t.dataset.r)draft.r[t.dataset.r]=+t.value;else if(t.name==="color")draft.color=t.value;else if(["name","met","status"].includes(t.id))draft[t.id]=t.value;else return;preview()});
 $("form").addEventListener("click",e=>{const t=e.target;if(t.dataset.add){add(t.dataset.add);$(t.dataset.add+"Text").focus()}else if(t.dataset.rm){draft[t.dataset.rm].splice(+t.dataset.n,1);items(t.dataset.rm);preview();$(t.dataset.rm+"Text").focus()}});
@@ -122,12 +132,16 @@ $("form").addEventListener("click",e=>{const t=e.target;if(t.dataset.add){add(t.
 $("form").onsubmit=async e=>{e.preventDefault();add("pros");add("cons");
  if(!draft.name.trim()){$("name").setAttribute("aria-invalid","true");$("name").focus();toastIn("Dê um nome ou apelido para salvar.");return}
  $("submit").disabled=true;
- try{const p=(await api("PUT","suitors/"+draft.id,draft)).suitor;put([p]);returnTo=null;$("editor").close();render();toast(p.name+(isNew?" entrou no jardim.":": alterações salvas."))}
+ try{const p=(await api("PUT","suitors/"+draft.id,draft)).suitor;put([p]);returnTo=original=null;$("editor").close();render();toast(p.name+(isNew?" entrou no jardim.":": alterações salvas."))}
  catch(x){toastIn(x.message)}finally{$("submit").disabled=false}};
 function toastIn(m){$("edScore").textContent=m;$("editor").scrollTop=0}
-$("cancel").onclick=()=>$("editor").close();
+$("cancel").onclick=leaveEditor;
+$("keepEditing").onclick=()=>$("unsaved").close();
+$("discard").onclick=()=>{original=null;$("unsaved").close();$("editor").close()};
+$("editor").addEventListener("cancel",e=>{if(unsaved()){e.preventDefault();leaveEditor()}});
+addEventListener("beforeunload",e=>{if($("editor").open&&unsaved())e.preventDefault()});
 $("del").onclick=async()=>{if($("del").textContent==="Excluir"){$("del").textContent="Excluir de vez?";return}$("del").disabled=true;
- try{await api("DELETE","suitors/"+draft.id);list=list.filter(p=>p.id!==draft.id);advices=advices.filter(x=>x.suitorId!==draft.id);$("editor").close();render();toast(draft.name+" foi excluído do jardim.")}
+ try{await api("DELETE","suitors/"+draft.id);list=list.filter(p=>p.id!==draft.id);advices=advices.filter(x=>x.suitorId!==draft.id);returnTo=original=null;$("editor").close();render();toast(draft.name+" foi excluído do jardim.")}
  catch(x){toastIn(x.message)}finally{$("del").disabled=false}};
 $("compare").addEventListener("change",e=>{if(e.target.type!=="checkbox")return;const id=e.target.value;picked=(picked||[]).filter(x=>x!==id&&list.some(p=>p.id===x&&p.status!=="fora"));if(e.target.checked)picked.push(id);renderCompare(active());const f=document.querySelector(`#compare input[value="${id}"]`);if(f)f.focus()});
 $("compare").addEventListener("click",e=>{const b=e.target.closest("[data-id]");if(b)return openCard(list.find(p=>p.id===b.dataset.id));if(e.target.id!=="ask")return;names=active().filter(p=>picked.includes(p.id)).map(p=>p.name);petals=8+Math.floor(Math.random()*6);turn=Math.floor(Math.random()*names.length);$("say").textContent="Pense com carinho…";$("pluck").hidden=false;drawOracle();showDialog("oracle")});
