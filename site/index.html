@@ -16,7 +16,7 @@
   <button class="btn" id="new" hidden>Plantar pretendente</button>
  </div>
  <ol class="garden" id="garden" hidden aria-label="Pretendentes, do maior para o menor em pontos"></ol>
- <div class="empty" id="guest" hidden><div id="guestFlower"></div><div><h2>Seu jardim tem portão</h2><p>Entre com a sua conta para plantar, pontuar e comparar seus pretendentes em qualquer aparelho.</p><a class="btn" id="login">Entrar</a></div></div>
+ <div class="empty" id="guest" hidden><div id="guestFlower"></div><div><h2>Seu jardim tem portão</h2><p>Entre com a sua conta para plantar, pontuar e comparar seus pretendentes em qualquer aparelho.</p><p id="loginError" role="alert" hidden><b>O login não foi concluído. Tente de novo.</b></p><a class="btn" id="login">Entrar</a><p><a href="/privacidade" class="quiet">Como seus dados são tratados</a></p></div></div>
  <div class="empty" id="failed" hidden><div><h2>O jardim não abriu</h2><p id="failedText"></p><button class="btn" id="retry">Tentar de novo</button></div></div>
  <div class="empty" id="empty" hidden><div id="emptyFlower"></div><div><h2>O jardim está esperando a primeira flor</h2><p>Plante alguém que anda rondando seu coração ou teste com três pretendentes de mentirinha.</p><button class="btn soft" id="samples">Plantar exemplos</button></div></div>
  <div class="ground"></div>
@@ -31,7 +31,7 @@
   <ul class="people" id="people"></ul></div></section>
  <section class="wrap compost" id="compost"><h2>Compostagem</h2><p>Quem já foi dispensado. Vira adubo, mas pode voltar.</p><ul id="compostList"></ul></section>
 </main>
-<footer class="wrap foot" id="foot" hidden><p>Seus pretendentes ficam guardados na sua conta. Entre em outro aparelho e o jardim estará lá.</p><div class="row"><button class="btn soft" id="logout">Sair</button></div></footer>
+<footer class="wrap foot" id="foot" hidden><p>Seus pretendentes ficam guardados na sua conta. Entre em outro aparelho e o jardim estará lá.</p><div class="row"><button class="btn soft" id="logout">Sair</button><button class="btn soft" id="leave" hidden>Excluir minha conta</button><a href="/privacidade" class="quiet">Privacidade</a></div></footer>
 
 <dialog id="editor" aria-labelledby="edTitle"><form id="form" novalidate>
  <div class="head"><div id="edFlower"></div><div><h2 id="edTitle" tabindex="-1" autofocus></h2><p id="edScore" aria-live="polite"></p></div></div>

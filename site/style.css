@@ -14,6 +14,8 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none}
 .btn:hover{background:#94083f}
 .btn.soft{background:transparent;box-shadow:inset 0 0 0 2px currentColor;color:var(--rose)}
 .btn.soft:hover{background:var(--blush)}
+.quiet{color:inherit;display:inline-block;padding:.7rem 0}
+.prose h2{font-size:1.6rem;margin:1.75rem 0 .5rem}.prose h2:first-child{margin-top:0}.prose p{max-width:68ch;margin:.5rem 0}
 .btn:disabled{opacity:.5;cursor:not-allowed}
 .sky{background:var(--sky);overflow:hidden}
 .intro{max-width:1120px;margin:auto;padding:clamp(1.5rem,4vw,3rem) 1.25rem 0;display:flex;flex-wrap:wrap;gap:1.25rem 3rem;align-items:end;justify-content:space-between}

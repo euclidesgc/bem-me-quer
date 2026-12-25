@@ -3,17 +3,22 @@ import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { clean } from '../site/model.js';
+import { createGoogle } from './google.js';
 
 const MAX_BODY = 1024 * 1024;
 const MAX_SUITORS = 200;
 const MAX_COUNSELORS = 30;
 const MAX_ADVICE = 280;
+const SESSION_DAYS = 60;
+const OWN_COOKIE = '__Host-bmq';
+const FLOW_COOKIE = '__Host-bmq-login';
 const SESSION_COOKIE = /^(__Secure-)?better-auth\.session_token=/;
 const ID = /^[\w-]{1,40}$/;
 
 const FILES = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
+  '/privacidade': ['privacidade.html', 'text/html; charset=utf-8'],
   '/view.js': ['view.js', 'text/javascript; charset=utf-8'],
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
   '/conselho': ['conselho.html', 'text/html; charset=utf-8'],
@@ -24,7 +29,25 @@ const FILES = {
 };
 
 const hashToken = (token) => createHash('sha256').update(token).digest('hex');
+const cookies = (request) => (request.headers.cookie ?? '').split(/;\s*/);
+const readCookie = (request, name) =>
+  cookies(request).find((part) => part.startsWith(`${name}=`))?.slice(name.length + 1);
+const writeCookie = (name, value, maxAge) => `${name}=${value}; Path=/; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Lax`;
 const text = (value, max) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
+
+function createLimiter(perMinute) {
+  let hits = new Map();
+  let windowStart = Date.now();
+  return (key) => {
+    if (Date.now() - windowStart > 60000) {
+      hits = new Map();
+      windowStart = Date.now();
+    }
+    const count = (hits.get(key) ?? 0) + 1;
+    hits.set(key, count);
+    return count <= perMinute;
+  };
+}
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -65,6 +88,20 @@ function openStore(path) {
       FOREIGN KEY (user_id, suitor_id) REFERENCES suitors (user_id, id) ON DELETE CASCADE
     ) STRICT;
     CREATE INDEX IF NOT EXISTS advices_by_suitor ON advices (user_id, suitor_id);
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      google_sub TEXT UNIQUE,
+      email TEXT NOT NULL,
+      name TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS users_by_email ON users (email);
+    CREATE TABLE IF NOT EXISTS sessions (
+      token_hash TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+      expires_at INTEGER NOT NULL
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS sessions_by_user ON sessions (user_id);
   `);
   const select = db.prepare('SELECT data FROM suitors WHERE user_id = ? ORDER BY rowid');
   const count = db.prepare('SELECT count(*) AS n FROM suitors WHERE user_id = ?');
@@ -88,7 +125,54 @@ function openStore(path) {
     ON CONFLICT (counselor_id, suitor_id) DO UPDATE
     SET stance = excluded.stance, text = excluded.text, updated_at = CURRENT_TIMESTAMP
   `);
+  const rememberUser = db.prepare(`
+    INSERT INTO users (id, email, name) VALUES (?, ?, ?)
+    ON CONFLICT (id) DO UPDATE SET email = excluded.email, name = excluded.name
+    WHERE email <> excluded.email OR name <> excluded.name
+  `);
+  const userBySub = db.prepare('SELECT id FROM users WHERE google_sub = ?');
+  const unlinkedByEmail = db.prepare('SELECT id FROM users WHERE email = ? AND google_sub IS NULL');
+  const linkGoogle = db.prepare('UPDATE users SET google_sub = ?, email = ?, name = ? WHERE id = ?');
+  const insertSession = db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)');
+  const sessionUser = db.prepare(`
+    SELECT u.id, u.name FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?
+  `);
+  const removeSession = db.prepare('DELETE FROM sessions WHERE token_hash = ?');
+  const removeExpired = db.prepare('DELETE FROM sessions WHERE expires_at <= ?');
+  const accountTables = ['advices', 'counselors', 'suitors', 'sessions'].map((table) =>
+    db.prepare(`DELETE FROM ${table} WHERE user_id = ?`),
+  );
+  const removeUser = db.prepare('DELETE FROM users WHERE id = ?');
+  function transaction(work) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = work();
+      db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  }
   return {
+    rememberUser: ({ id, email, name }) => rememberUser.run(id, email, name),
+    signIn: ({ sub, email, name }) =>
+      transaction(() => {
+        const id = (userBySub.get(sub) ?? unlinkedByEmail.get(email))?.id ?? randomUUID();
+        rememberUser.run(id, email, name);
+        linkGoogle.run(sub, email, name, id);
+        const token = randomBytes(32).toString('base64url');
+        removeExpired.run(Date.now());
+        insertSession.run(hashToken(token), id, Date.now() + SESSION_DAYS * 86400000);
+        return token;
+      }),
+    sessionUser: (token) => sessionUser.get(hashToken(token), Date.now()),
+    signOut: (token) => removeSession.run(hashToken(token)),
+    removeAccount: (user) =>
+      transaction(() => {
+        for (const statement of accountTables) statement.run(user);
+        removeUser.run(user);
+      }),
     counselors: (user) => counselorsOf.all(user),
     counselorByToken: (token) => counselorByToken.get(hashToken(token)),
     addCounselor(user, owner, name) {
@@ -107,19 +191,13 @@ function openStore(path) {
       upsertAdvice.run(counselor.id, counselor.userId, suitorId, stance, comment),
     list: (user) => select.all(user).map((row) => JSON.parse(row.data)),
     remove: (user, id) => remove.run(user, id),
-    save(user, suitors) {
-      db.exec('BEGIN IMMEDIATE');
-      try {
+    save: (user, suitors) =>
+      transaction(() => {
         for (const suitor of suitors) upsert.run(user, suitor.id, JSON.stringify(suitor));
         if (count.get(user).n > MAX_SUITORS) {
           throw new HttpError(409, `O jardim comporta até ${MAX_SUITORS} pretendentes.`);
         }
-        db.exec('COMMIT');
-      } catch (error) {
-        db.exec('ROLLBACK');
-        throw error;
-      }
-    },
+      }),
     ping: () => db.prepare('SELECT 1').get(),
     close: () => db.close(),
   };
@@ -143,8 +221,10 @@ async function readJson(request) {
   }
 }
 
-export function createApp({ dbPath, publicUrl, loginUrl }) {
+export function createApp({ dbPath, publicUrl, loginUrl, google: googleOptions, perMinute = 120 }) {
   const store = openStore(dbPath);
+  const google = googleOptions && createGoogle({ ...googleOptions, redirectUri: `${publicUrl}/auth/google/callback` });
+  const allowed = createLimiter(perMinute);
   const site = new URL('../site/', import.meta.url);
   const files = Object.fromEntries(
     Object.entries(FILES).map(([path, [file, type]]) => [path, { type, body: readFileSync(new URL(file, site)) }]),
@@ -156,9 +236,9 @@ export function createApp({ dbPath, publicUrl, loginUrl }) {
     'x-robots-tag': 'noindex, nofollow',
   };
 
-  async function requireUser(request) {
-    const cookie = (request.headers.cookie ?? '').split(/;\s*/).filter((part) => SESSION_COOKIE.test(part)).join('; ');
-    if (!cookie) throw new HttpError(401, 'Entre para continuar.');
+  async function sharedUser(request) {
+    const cookie = cookies(request).filter((part) => SESSION_COOKIE.test(part)).join('; ');
+    if (!cookie) return null;
     let session;
     try {
       const response = await fetch(`${loginUrl}/api/auth/get-session?disableRefresh=true`, {
@@ -171,8 +251,42 @@ export function createApp({ dbPath, publicUrl, loginUrl }) {
       console.error('Falha ao validar a sessão:', error.message);
       throw new HttpError(503, 'O login não respondeu. Tente de novo em instantes.');
     }
-    if (typeof session?.user?.id !== 'string' || !session.user.id) throw new HttpError(401, 'Entre para continuar.');
-    return { id: session.user.id, name: text(session.user.name, 60).split(/\s+/)[0] || 'Alguém' };
+    if (typeof session?.user?.id !== 'string' || !session.user.id) return null;
+    const { id, email, name } = session.user;
+    const user = { id, email: text(email, 254).toLowerCase(), name: text(name, 60) };
+    if (user.email) store.rememberUser(user);
+    return user;
+  }
+
+  async function requireUser(request) {
+    const token = google && readCookie(request, OWN_COOKIE);
+    const user = google ? token && store.sessionUser(token) : await sharedUser(request);
+    if (!user) throw new HttpError(401, 'Entre para continuar.');
+    return { id: user.id, name: user.name.split(/\s+/)[0] || 'Alguém' };
+  }
+
+  async function googleLogin(request, url) {
+    if (url.pathname === '/auth/google') {
+      const { url: location, flow } = google.start();
+      return { location, cookies: [writeCookie(FLOW_COOKIE, flow, 600)] };
+    }
+    const forgetFlow = writeCookie(FLOW_COOKIE, '', 0);
+    try {
+      const profile = await google.finish({
+        code: url.searchParams.get('code'),
+        state: url.searchParams.get('state'),
+        flow: readCookie(request, FLOW_COOKIE),
+      });
+      if (profile) {
+        // Quem já usava o login central pode ainda não ter o e-mail guardado aqui.
+        await sharedUser(request).catch(() => null);
+        const token = store.signIn({ ...profile, name: text(profile.name, 60) });
+        return { location: '/', cookies: [forgetFlow, writeCookie(OWN_COOKIE, token, SESSION_DAYS * 86400)] };
+      }
+    } catch (error) {
+      console.error('Falha no login com Google:', error.message);
+    }
+    return { location: '/?entrada=falhou', cookies: [forgetFlow] };
   }
 
   function requireCounselor(request) {
@@ -207,10 +321,19 @@ export function createApp({ dbPath, publicUrl, loginUrl }) {
 
   async function api(request, path) {
     const { method } = request;
-    if (method === 'GET' && path === '/api/config') return { loginUrl };
+    if (method === 'GET' && path === '/api/config') return { provider: google ? 'google' : 'shared', loginUrl };
     if (method !== 'GET' && request.headers.origin !== publicUrl) throw new HttpError(403, 'Origem não permitida.');
     if (/^\/api\/advice(\/|$)/.test(path)) return counselorApi(request, path);
+    if (google && path === '/api/logout' && method === 'POST') {
+      const token = readCookie(request, OWN_COOKIE);
+      if (token) store.signOut(token);
+      return { ok: true };
+    }
     const { id: user, name: owner } = await requireUser(request);
+    if (google && path === '/api/account' && method === 'DELETE') {
+      store.removeAccount(user);
+      return { ok: true };
+    }
 
     if (path === '/api/suitors' && method === 'GET') {
       return { suitors: store.list(user), counselors: store.counselors(user), advices: store.advices(user) };
@@ -258,6 +381,15 @@ export function createApp({ dbPath, publicUrl, loginUrl }) {
       if (path === '/health') {
         store.ping();
         return json(200, { status: 'ok' });
+      }
+      if (path.startsWith('/api/') || path.startsWith('/auth/')) {
+        const client = request.headers['x-forwarded-for']?.split(',').at(-1).trim() ?? request.socket.remoteAddress;
+        if (!allowed(client)) throw new HttpError(429, 'Muitos pedidos seguidos. Espere um minuto e tente de novo.');
+      }
+      if (google && request.method === 'GET' && ['/auth/google', '/auth/google/callback'].includes(path)) {
+        const { location, cookies: setCookies } = await googleLogin(request, new URL(request.url, publicUrl));
+        response.writeHead(302, { ...securityHeaders, location, 'set-cookie': setCookies, 'cache-control': 'no-store' });
+        return response.end();
       }
       if (path.startsWith('/api/')) return json(200, await api(request, path));
       const file = files[path];

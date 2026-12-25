@@ -99,13 +99,16 @@ $("share").onclick=()=>navigator.share({text:"Quero o seu pitaco sobre os meus p
 $("copy").onclick=async()=>{try{await navigator.clipboard.writeText($("link").value);toast("Link copiado.")}catch(e){$("link").select();toast("Copie o link selecionado.")}};
 $("people").onclick=e=>{const b=e.target.closest("[data-drop]");if(!b)return;if(!b.dataset.sure){b.dataset.sure="1";b.textContent="Remover com os pitacos?";return}
  busy(b,async()=>{const id=b.dataset.drop;await api("DELETE","counselors/"+id);counselors=counselors.filter(c=>c.id!==id);advices=advices.filter(x=>x.counselorId!==id);$("linkBox").hidden=true;render();toast("O convite não vale mais.")})};
-let loginUrl="";
-$("logout").onclick=()=>busy($("logout"),async()=>{const r=await fetch(loginUrl+"/api/auth/sign-out",{method:"POST",credentials:"include",headers:{"content-type":"application/json"},body:"{}"}).catch(()=>null);if(!r||!r.ok)throw new Error("Não deu para sair. Tente de novo.");location.reload()});
+let loginUrl="",own=false;
+$("logout").onclick=()=>busy($("logout"),async()=>{if(own){await api("POST","logout");location.reload();return}const r=await fetch(loginUrl+"/api/auth/sign-out",{method:"POST",credentials:"include",headers:{"content-type":"application/json"},body:"{}"}).catch(()=>null);if(!r||!r.ok)throw new Error("Não deu para sair. Tente de novo.");location.reload()});
+$("leave").onclick=()=>{const b=$("leave");if(!b.dataset.sure){b.dataset.sure="1";b.textContent="Apagar tudo para sempre?";return}
+ busy(b,async()=>{await api("DELETE","account");localStorage.removeItem(KEY);location.reload()})};
 $("retry").onclick=()=>location.reload();
 async function start(){
  try{
-  loginUrl=(await api("GET","config")).loginUrl;
-  $("login").href=loginUrl+"/?redirect="+encodeURIComponent(location.origin+"/");
+  const c=await api("GET","config");loginUrl=c.loginUrl;own=c.provider==="google";$("leave").hidden=!own;
+  $("loginError").hidden=!location.search.includes("entrada=falhou");
+  if(own){$("login").href="/auth/google";$("login").textContent="Entrar com Google"}else $("login").href=loginUrl+"/?redirect="+encodeURIComponent(location.origin+"/");
   ({suitors:list,advices,counselors}=await api("GET","suitors"));
   $("new").hidden=$("main").hidden=$("foot").hidden=false;render();
  }catch(e){if(e.status===401)$("guest").hidden=false;else{$("failedText").textContent=e.message;$("failed").hidden=false}}

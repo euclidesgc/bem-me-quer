@@ -14,7 +14,12 @@ De 0 a 100. A base é a média de cinco notas de 0 a 5 (química, bom humor, car
 - `server/`: Node com SQLite embutido (`node:sqlite`), também sem dependências. Serve a página e a API.
 - `site/model.js`: a validação de um pretendente, usada pelos dois lados.
 
-O acesso exige sessão no login central. O servidor repassa só o cookie de sessão ao login, recebe o `id` do usuário e filtra tudo por ele: cada pessoa só vê o próprio jardim. Escritas só são aceitas quando a origem é `PUBLIC_URL`.
+Há dois modos de login:
+
+- **Google**, com `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` definidas. Qualquer pessoa entra e a conta nasce no primeiro acesso. A sessão é deste app. Quem já usava o login central mantém o jardim: a conta é ligada pelo e-mail verificado.
+- **Login central**, sem essas variáveis. O servidor repassa só o cookie de sessão ao login e recebe o `id` do usuário.
+
+Nos dois, tudo é filtrado pelo usuário: cada pessoa só vê o próprio jardim. A API aceita até 120 pedidos por minuto por endereço IP. Escritas só são aceitas quando a origem é `PUBLIC_URL`.
 
 Conselheiros entram sem conta, por um link individual (`/conselho#<código>`). O código fica depois do `#`, então não vai para os logs, e o banco guarda só o hash dele. Cada conselheiro vê nomes, notas, prós e contras de quem está no jardim, e só os próprios pitacos. Remover o conselheiro invalida o link e apaga os pitacos dele. Pitacos não mudam a pontuação.
 
@@ -28,6 +33,7 @@ Os dados ficam em um arquivo SQLite no volume `/data`.
 | ------------ | ------------------------------------------------------------- |
 | `PUBLIC_URL` | Endereço público do site, para conferir a origem das escritas |
 | `LOGIN_URL`  | Endereço público do login central                             |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Opcionais, sempre juntas. Ligam o login com Google. Retorno: `PUBLIC_URL` + `/auth/google/callback` |
 | `DB_PATH`    | Arquivo do banco. Na imagem, `/data/bem-me-quer.db`           |
 | `PORT`       | Porta. Padrão `3000`                                          |
 
