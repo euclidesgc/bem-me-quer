@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
@@ -12,6 +12,13 @@ const MAX_ADVICE = 280;
 const SESSION_DAYS = 60;
 const OWN_COOKIE = '__Host-bmq';
 const FLOW_COOKIE = '__Host-bmq-login';
+const CODE_COOKIE = '__Host-bmq-code';
+const CODE_MINUTES = 10;
+const CODE_ATTEMPTS = 5;
+const CODES_PER_EMAIL_A_DAY = 10;
+const CODES_A_DAY = 300;
+const HOUR = 3600000;
+const EMAIL = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63})+$/;
 const SESSION_COOKIE = /^(__Secure-)?better-auth\.session_token=/;
 const ID = /^[\w-]{1,40}$/;
 
@@ -33,19 +40,21 @@ const cookies = (request) => (request.headers.cookie ?? '').split(/;\s*/);
 const readCookie = (request, name) =>
   cookies(request).find((part) => part.startsWith(`${name}=`))?.slice(name.length + 1);
 const writeCookie = (name, value, maxAge) => `${name}=${value}; Path=/; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Lax`;
+const clientAddress = (request) =>
+  request.headers['x-forwarded-for']?.split(',').at(-1).trim() ?? request.socket.remoteAddress;
 const text = (value, max) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
 
-function createLimiter(perMinute) {
+function createLimiter(limit, windowMs) {
   let hits = new Map();
   let windowStart = Date.now();
   return (key) => {
-    if (Date.now() - windowStart > 60000) {
+    if (Date.now() - windowStart > windowMs) {
       hits = new Map();
       windowStart = Date.now();
     }
     const count = (hits.get(key) ?? 0) + 1;
     hits.set(key, count);
-    return count <= perMinute;
+    return count <= limit;
   };
 }
 
@@ -102,6 +111,14 @@ function openStore(path) {
       expires_at INTEGER NOT NULL
     ) STRICT;
     CREATE INDEX IF NOT EXISTS sessions_by_user ON sessions (user_id);
+    CREATE TABLE IF NOT EXISTS login_codes (
+      id_hash TEXT PRIMARY KEY,
+      email TEXT NOT NULL,
+      code_hash TEXT NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS login_codes_by_email ON login_codes (email);
   `);
   const select = db.prepare('SELECT data FROM suitors WHERE user_id = ? ORDER BY rowid');
   const count = db.prepare('SELECT count(*) AS n FROM suitors WHERE user_id = ?');
@@ -132,7 +149,21 @@ function openStore(path) {
   `);
   const userBySub = db.prepare('SELECT id FROM users WHERE google_sub = ?');
   const unlinkedByEmail = db.prepare('SELECT id FROM users WHERE email = ? AND google_sub IS NULL');
-  const linkGoogle = db.prepare('UPDATE users SET google_sub = ?, email = ?, name = ? WHERE id = ?');
+  const anyByEmail = db.prepare('SELECT id FROM users WHERE email = ? ORDER BY created_at, rowid LIMIT 1');
+  const insertUser = db.prepare('INSERT INTO users (id, email, name) VALUES (?, ?, ?)');
+  const renameUser = db.prepare('UPDATE users SET name = ? WHERE id = ?');
+  const linkGoogle = db.prepare(`
+    UPDATE users SET google_sub = ?, email = ?, name = CASE WHEN name = '' THEN ? ELSE name END WHERE id = ?
+  `);
+  const insertCode = db.prepare('INSERT INTO login_codes (id_hash, email, code_hash, created_at) VALUES (?, ?, ?, ?)');
+  const countCodes = db.prepare('SELECT count(*) AS total, count(*) FILTER (WHERE email = ?) AS mine FROM login_codes');
+  const removeOldCodes = db.prepare('DELETE FROM login_codes WHERE created_at <= ?');
+  const tryCode = db.prepare(`
+    UPDATE login_codes SET attempts = attempts + 1
+    WHERE id_hash = ? AND attempts < ${CODE_ATTEMPTS} AND created_at > ?
+    RETURNING email, code_hash AS codeHash
+  `);
+  const spendCode = db.prepare(`UPDATE login_codes SET attempts = ${CODE_ATTEMPTS} WHERE id_hash = ?`);
   const insertSession = db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)');
   const sessionUser = db.prepare(`
     SELECT u.id, u.name FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?
@@ -154,17 +185,43 @@ function openStore(path) {
       throw error;
     }
   }
+  function openSession(id) {
+    const token = randomBytes(32).toString('base64url');
+    removeExpired.run(Date.now());
+    insertSession.run(hashToken(token), id, Date.now() + SESSION_DAYS * 86400000);
+    return token;
+  }
+  function createUser(email, name) {
+    const id = randomUUID();
+    insertUser.run(id, email, name);
+    return id;
+  }
   return {
+    createCode: (email) =>
+      transaction(() => {
+        removeOldCodes.run(Date.now() - 24 * HOUR);
+        const { total, mine } = countCodes.get(email);
+        if (mine >= CODES_PER_EMAIL_A_DAY) throw new HttpError(429, 'Muitos códigos pedidos para este e-mail. Tente amanhã.');
+        if (total >= CODES_A_DAY) throw new HttpError(503, 'O envio de códigos chegou ao limite de hoje. Tente amanhã.');
+        const id = randomBytes(32).toString('base64url');
+        const code = String(randomInt(1000000)).padStart(6, '0');
+        insertCode.run(hashToken(id), email, hashToken(`${id}.${code}`), Date.now());
+        return { id, code };
+      }),
+    checkCode(id, code) {
+      const found = tryCode.get(hashToken(id), Date.now() - CODE_MINUTES * 60000);
+      if (!found || found.codeHash !== hashToken(`${id}.${code}`)) return null;
+      spendCode.run(hashToken(id));
+      return found.email;
+    },
+    signInByEmail: (email) => transaction(() => openSession(anyByEmail.get(email)?.id ?? createUser(email, ''))),
+    renameUser: (id, name) => renameUser.run(name, id),
     rememberUser: ({ id, email, name }) => rememberUser.run(id, email, name),
     signIn: ({ sub, email, name }) =>
       transaction(() => {
-        const id = (userBySub.get(sub) ?? unlinkedByEmail.get(email))?.id ?? randomUUID();
-        rememberUser.run(id, email, name);
+        const id = (userBySub.get(sub) ?? unlinkedByEmail.get(email))?.id ?? createUser(email, name);
         linkGoogle.run(sub, email, name, id);
-        const token = randomBytes(32).toString('base64url');
-        removeExpired.run(Date.now());
-        insertSession.run(hashToken(token), id, Date.now() + SESSION_DAYS * 86400000);
-        return token;
+        return openSession(id);
       }),
     sessionUser: (token) => sessionUser.get(hashToken(token), Date.now()),
     signOut: (token) => removeSession.run(hashToken(token)),
@@ -221,10 +278,12 @@ async function readJson(request) {
   }
 }
 
-export function createApp({ dbPath, publicUrl, loginUrl, google: googleOptions, perMinute = 120 }) {
+export function createApp({ dbPath, publicUrl, loginUrl, google: googleOptions, sendCode, perMinute = 120, codesPerHour = 20 }) {
   const store = openStore(dbPath);
   const google = googleOptions && createGoogle({ ...googleOptions, redirectUri: `${publicUrl}/auth/google/callback` });
-  const allowed = createLimiter(perMinute);
+  const allowed = createLimiter(perMinute, 60000);
+  const codeAllowed = createLimiter(codesPerHour, HOUR);
+  const ownLogin = Boolean(google || sendCode);
   const site = new URL('../site/', import.meta.url);
   const files = Object.fromEntries(
     Object.entries(FILES).map(([path, [file, type]]) => [path, { type, body: readFileSync(new URL(file, site)) }]),
@@ -259,10 +318,37 @@ export function createApp({ dbPath, publicUrl, loginUrl, google: googleOptions, 
   }
 
   async function requireUser(request) {
-    const token = google && readCookie(request, OWN_COOKIE);
-    const user = google ? token && store.sessionUser(token) : await sharedUser(request);
+    const token = ownLogin && readCookie(request, OWN_COOKIE);
+    const user = ownLogin ? token && store.sessionUser(token) : await sharedUser(request);
     if (!user) throw new HttpError(401, 'Entre para continuar.');
-    return { id: user.id, name: user.name.split(/\s+/)[0] || 'Alguém' };
+    return { id: user.id, name: user.name.split(/\s+/)[0] };
+  }
+
+  async function sendLoginCode(request, setCookies) {
+    const email = text((await readJson(request))?.email, 254).toLowerCase();
+    if (!EMAIL.test(email)) throw new HttpError(400, 'Confira o e-mail digitado.');
+    if (!codeAllowed(clientAddress(request))) throw new HttpError(429, 'Muitos códigos pedidos. Tente de novo mais tarde.');
+    const { id, code } = store.createCode(email);
+    try {
+      await sendCode(email, code);
+    } catch (error) {
+      console.error('Falha ao enviar o código:', error.code ?? error.name);
+      throw new HttpError(503, 'Não deu para enviar o código. Tente de novo em instantes.');
+    }
+    setCookies.push(writeCookie(CODE_COOKIE, id, CODE_MINUTES * 60));
+    return { ok: true };
+  }
+
+  async function enterWithCode(request, setCookies) {
+    const code = text((await readJson(request))?.code, 20).replace(/\D/g, '');
+    const id = readCookie(request, CODE_COOKIE);
+    const email = id && store.checkCode(id, code);
+    if (!email) throw new HttpError(400, 'Código errado ou vencido. Confira ou peça outro.');
+    // Quem já usava o login central pode ainda não ter o e-mail guardado aqui.
+    await sharedUser(request).catch(() => null);
+    const token = store.signInByEmail(email);
+    setCookies.push(writeCookie(CODE_COOKIE, '', 0), writeCookie(OWN_COOKIE, token, SESSION_DAYS * 86400));
+    return { ok: true };
   }
 
   async function googleLogin(request, url) {
@@ -319,29 +405,37 @@ export function createApp({ dbPath, publicUrl, loginUrl, google: googleOptions, 
     throw new HttpError(404, 'Não encontrado.');
   }
 
-  async function api(request, path) {
+  async function api(request, path, setCookies) {
     const { method } = request;
-    if (method === 'GET' && path === '/api/config') return { provider: google ? 'google' : 'shared', loginUrl };
+    if (method === 'GET' && path === '/api/config') return { own: ownLogin, google: Boolean(google), code: Boolean(sendCode), loginUrl };
     if (method !== 'GET' && request.headers.origin !== publicUrl) throw new HttpError(403, 'Origem não permitida.');
     if (/^\/api\/advice(\/|$)/.test(path)) return counselorApi(request, path);
-    if (google && path === '/api/logout' && method === 'POST') {
+    if (sendCode && path === '/api/code' && method === 'POST') return sendLoginCode(request, setCookies);
+    if (sendCode && path === '/api/code/check' && method === 'POST') return enterWithCode(request, setCookies);
+    if (ownLogin && path === '/api/logout' && method === 'POST') {
       const token = readCookie(request, OWN_COOKIE);
       if (token) store.signOut(token);
       return { ok: true };
     }
     const { id: user, name: owner } = await requireUser(request);
-    if (google && path === '/api/account' && method === 'DELETE') {
+    if (ownLogin && path === '/api/me' && method === 'PUT') {
+      const name = text((await readJson(request))?.name, 60);
+      if (!name) throw new HttpError(400, 'Diga como quer ser chamada ou chamado.');
+      store.renameUser(user, name);
+      return { ok: true };
+    }
+    if (ownLogin && path === '/api/account' && method === 'DELETE') {
       store.removeAccount(user);
       return { ok: true };
     }
 
     if (path === '/api/suitors' && method === 'GET') {
-      return { suitors: store.list(user), counselors: store.counselors(user), advices: store.advices(user) };
+      return { name: owner, suitors: store.list(user), counselors: store.counselors(user), advices: store.advices(user) };
     }
     if (path === '/api/counselors' && method === 'POST') {
       const name = text((await readJson(request))?.name, 40);
       if (!name) throw new HttpError(400, 'Dê um nome ao conselheiro.');
-      return store.addCounselor(user, owner, name);
+      return store.addCounselor(user, owner || 'Alguém', name);
     }
     const counselorId = path.match(/^\/api\/counselors\/([^/]+)$/)?.[1];
     if (counselorId && method === 'DELETE') {
@@ -383,15 +477,19 @@ export function createApp({ dbPath, publicUrl, loginUrl, google: googleOptions, 
         return json(200, { status: 'ok' });
       }
       if (path.startsWith('/api/') || path.startsWith('/auth/')) {
-        const client = request.headers['x-forwarded-for']?.split(',').at(-1).trim() ?? request.socket.remoteAddress;
-        if (!allowed(client)) throw new HttpError(429, 'Muitos pedidos seguidos. Espere um minuto e tente de novo.');
+        if (!allowed(clientAddress(request))) throw new HttpError(429, 'Muitos pedidos seguidos. Espere um minuto e tente de novo.');
       }
       if (google && request.method === 'GET' && ['/auth/google', '/auth/google/callback'].includes(path)) {
         const { location, cookies: setCookies } = await googleLogin(request, new URL(request.url, publicUrl));
         response.writeHead(302, { ...securityHeaders, location, 'set-cookie': setCookies, 'cache-control': 'no-store' });
         return response.end();
       }
-      if (path.startsWith('/api/')) return json(200, await api(request, path));
+      if (path.startsWith('/api/')) {
+        const setCookies = [];
+        const body = await api(request, path, setCookies);
+        if (setCookies.length) response.setHeader('set-cookie', setCookies);
+        return json(200, body);
+      }
       const file = files[path];
       if (!file || !['GET', 'HEAD'].includes(request.method)) throw new HttpError(404, 'Não encontrado.');
       send(200, file.type, file.body, path.startsWith('/fonts/') ? 'public, max-age=604800' : 'no-cache');

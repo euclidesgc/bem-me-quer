@@ -2,3 +2,4 @@
 *.md
 data
 test
+node_modules

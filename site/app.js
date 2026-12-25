@@ -104,12 +104,21 @@ $("logout").onclick=()=>busy($("logout"),async()=>{if(own){await api("POST","log
 $("leave").onclick=()=>{const b=$("leave");if(!b.dataset.sure){b.dataset.sure="1";b.textContent="Apagar tudo para sempre?";return}
  busy(b,async()=>{await api("DELETE","account");localStorage.removeItem(KEY);location.reload()})};
 $("retry").onclick=()=>location.reload();
+async function enter(form,f){const b=form.querySelector(".btn");b.disabled=true;$("enterError").textContent="";try{await f()}catch(e){$("enterError").textContent=e.message}finally{b.disabled=false}}
+$("emailForm").onsubmit=e=>{e.preventDefault();enter(e.target,async()=>{const email=$("email").value.trim();await request("POST","code",{email});
+ $("codeText").textContent="Enviamos um código para "+email+". Ele vale por 10 minutos. Se não chegar, veja o spam.";$("guestText").hidden=$("emailForm").hidden=true;$("codeForm").hidden=false;$("code").value="";$("code").focus()})};
+$("codeForm").onsubmit=e=>{e.preventDefault();enter(e.target,async()=>{await request("POST","code/check",{code:$("code").value});location.replace("/")})};
+$("otherEmail").onclick=()=>{$("enterError").textContent="";$("codeForm").hidden=true;$("guestText").hidden=$("emailForm").hidden=false;$("email").focus()};
+$("nameForm").onsubmit=e=>{e.preventDefault();const b=e.target.querySelector(".btn");busy(b,async()=>{await api("PUT","me",{name:$("ownName").value});location.reload()})};
 async function start(){
  try{
-  const c=await api("GET","config");loginUrl=c.loginUrl;own=c.provider==="google";$("leave").hidden=!own;
+  const c=await api("GET","config");loginUrl=c.loginUrl;own=c.own;$("leave").hidden=!own;
   $("loginError").hidden=!location.search.includes("entrada=falhou");
+  $("emailForm").hidden=!c.code;$("login").hidden=own&&!c.google;
+  if(c.code)$("guestText").textContent="Digite seu e-mail e receba um código para entrar. Se for a primeira vez, sua conta é criada na hora, sem senha.";
   if(own){$("login").href="/auth/google";$("login").textContent="Entrar com Google"}else $("login").href=loginUrl+"/?redirect="+encodeURIComponent(location.origin+"/");
-  ({suitors:list,advices,counselors}=await api("GET","suitors"));
+  const d=await api("GET","suitors");({suitors:list,advices,counselors}=d);
+  if(own&&!d.name){$("naming").hidden=false;return}
   $("new").hidden=$("main").hidden=$("foot").hidden=false;render();
  }catch(e){if(e.status===401)$("guest").hidden=false;else{$("failedText").textContent=e.message;$("failed").hidden=false}}
 }
