@@ -61,6 +61,7 @@ function openCard(p){
  $("cardEdit").onclick=()=>{$("card").close();open(p);returnTo=p.id};showDialog("card");$("card").scrollTop=0;render();
 }
 function renderCompare(a){
+ const numbersOpen=!!$("numbers")?.open;
  if(picked&&picked.length&&!a.some(p=>picked.includes(p.id)))picked=null;
  if(picked===null&&a.length>1)picked=a.slice(0,2).map(p=>p.id);
  const chosenIds=(picked||[]).filter(id=>a.some(p=>p.id===id));
@@ -74,7 +75,16 @@ function renderCompare(a){
   if(d&&wins.length)h+=`<p style="margin:0">Ganha em ${new Intl.ListFormat("pt-BR").format(wins)}.</p>`;
   const row=(t,f,show)=>{const v=c.map(f),m=Math.max(...v),dif=v.some(x=>x!==m);return`<tr><th scope="row">${t}</th>${c.map((p,i)=>`<td class="${dif&&v[i]===m?"best":""}"><span class="n">${show(v[i])}</span>${dif&&v[i]===m?' <span role="img" aria-label="melhor">♥</span>':""}</td>`).join("")}</tr>`};
   const items=(t,k,sg)=>`<tr><th scope="row">${t}</th>${c.map(p=>`<td>${p[k].length?`<ul>${[...p[k]].sort((x,y)=>y.w-x.w).map(i=>`<li>${esc(i.t)} <span class="n">(${sg}${i.w*3})</span></li>`).join("")}</ul>`:"Nenhum ainda"}</td>`).join("")}</tr>`;
-  h+=`<table style="--cols:${c.length}"><thead><tr><td></td>${c.map(p=>`<th scope="col">${flower(p,score(p))}${esc(p.name)}</th>`).join("")}</tr></thead><tbody>${row("Pontuação",score,pts)}${CRIT.map(([k,t])=>row(t,p=>p.r[k],v=>v+" de 5")).join("")}${items("Prós","pros","+")}${items("Contras","cons","−")}${c.some(p=>tally(p))?`<tr><th scope="row">Pitacos</th>${c.map(p=>`<td>${tally(p)?`<button class="link" data-id="${p.id}">Ler ${howMany(opinionsOn(p).length)}</button>`:"Nenhum ainda"}</td>`).join("")}</tr>`:""}</tbody></table><button class="btn" id="ask">Deixar a flor decidir</button>`;
+  const best=(v,all)=>v===Math.max(...all)&&all.some(x=>x!==v);
+  const bars=(f,max,name)=>{const all=c.map(f);return`<ul class="bars">${c.map((p,i)=>`<li class="${best(all[i],all)?"best":""}"><span class="name">${name(p)}</span><span class="track" aria-hidden="true"><span class="bar" style="width:${all[i]/max*100}%;--c:${p.color}"></span></span><span class="value">${all[i]}${best(all[i],all)?' <span role="img" aria-label="melhor">♥</span>':""}</span></li>`).join("")}</ul>`};
+  const weight=(p,k)=>p[k].reduce((s,x)=>s+x.w*3,0),top=Math.max(1,...c.flatMap(p=>[weight(p,"pros"),weight(p,"cons")]));
+  const side=(p,k,sign,label)=>`<span class="side ${k}"><span class="bar" aria-hidden="true" style="--w:${weight(p,k)/top}"></span><span class="value"><span class="sr">${label}: </span>${weight(p,k)?sign:""}${weight(p,k)}</span></span>`;
+  const table=(rows,label)=>`<table style="--cols:${c.length}" aria-label="${label}"><thead><tr><td></td>${c.map(p=>`<th scope="col">${flower(p,score(p))}${esc(p.name)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table>`;
+  h+=`<section class="chart"><h3>Pontuação</h3><p>De 0 a 100.</p>${bars(score,100,p=>flower(p)+esc(p.name))}</section>
+  <section class="chart"><h3>Notas do coração</h3><p>De 0 a 5 em cada quesito.</p><div class="crits">${CRIT.map(([k,t])=>`<div><h4>${t}</h4>${bars(p=>p.r[k],5,p=>esc(p.name))}</div>`).join("")}</div></section>
+  <section class="chart"><h3>Prós e contras</h3><p>Quantos pontos os contras tiram e os prós somam.</p><div class="sides" aria-hidden="true"><b>Contras</b><b>Prós</b></div><ul class="versus">${c.map(p=>`<li><span class="name">${esc(p.name)}</span>${side(p,"cons","−","Contras")}${side(p,"pros","+","Prós")}</li>`).join("")}</ul>
+  ${table(items("Prós","pros","+")+items("Contras","cons","−")+(c.some(p=>tally(p))?`<tr><th scope="row">Pitacos</th>${c.map(p=>`<td>${tally(p)?`${tally(p)}<br><button class="link" data-id="${p.id}">Ler ${howMany(opinionsOn(p).length)}</button>`:"Nenhum ainda"}</td>`).join("")}</tr>`:""),"Prós, contras e pitacos")}</section>
+  <details id="numbers" ${numbersOpen?"open":""}><summary>Ver os números em tabela</summary>${table(row("Pontuação",score,pts)+CRIT.map(([k,t])=>row(t,p=>p.r[k],v=>v+" de 5")).join(""),"Pontuação e notas")}</details><button class="btn" id="ask">Deixar a flor decidir</button>`;
  }
  $("compare").innerHTML=h;
 }
