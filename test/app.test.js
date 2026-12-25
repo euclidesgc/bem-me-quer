@@ -13,10 +13,10 @@ let app, login, base, loginUrl, loginDown = false, seenCookie;
 
 const listen = (server) => new Promise((ok) => server.listen(0, '127.0.0.1', () => ok(`http://127.0.0.1:${server.address().port}`)));
 const close = (server) => new Promise((ok) => { server.close(ok); server.closeAllConnections(); });
-const call = (method, path, { as, body, origin = ORIGIN, type = 'application/json' } = {}) =>
+const call = (method, path, { as, token, body, origin = ORIGIN, type = 'application/json' } = {}) =>
   fetch(base + path, {
     method,
-    headers: { ...(as && { cookie: `outro=x; __Secure-better-auth.session_token=${as}` }), ...(origin && { origin }), ...(body !== undefined && { 'content-type': type }) },
+    headers: { ...(as && { cookie: `outro=x; __Secure-better-auth.session_token=${as}` }), ...(token && { authorization: `Bearer ${token}` }), ...(origin && { origin }), ...(body !== undefined && { 'content-type': type }) },
     body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
   });
 const names = async (as) => (await (await call('GET', '/api/suitors', { as })).json()).suitors.map((s) => s.name);
@@ -26,7 +26,7 @@ before(async () => {
     seenCookie = request.headers.cookie;
     const user = /session_token=(ana|bia)$/.exec(request.headers.cookie ?? '')?.[1];
     response.writeHead(loginDown ? 500 : 200, { 'content-type': 'application/json' });
-    response.end(JSON.stringify(user ? { session: {}, user: { id: user } } : null));
+    response.end(JSON.stringify(user ? { session: {}, user: { id: user, name: `${user} Silva` } } : null));
   });
   loginUrl = await listen(login);
   app = createApp({ dbPath, publicUrl: ORIGIN, loginUrl });
@@ -86,6 +86,46 @@ test('os dados sobrevivem a um reinício', async () => {
   app = createApp({ dbPath, publicUrl: ORIGIN, loginUrl });
   base = await listen(app);
   assert.deepEqual(await names('ana'), ['Zé']);
+});
+
+test('conselheiro vê o jardim sem os dispensados nem onde se conheceram, e opina', async () => {
+  for (const [id, status] of [['c1', 'olho'], ['c2', 'fora']]) {
+    await call('PUT', `/api/suitors/${id}`, { as: 'bia', body: { name: id, status, met: 'segredo' } });
+  }
+  const invite = async (name) => (await (await call('POST', '/api/counselors', { as: 'bia', body: { name } })).json());
+  const tia = await invite('Tia'), tio = await invite('Tio');
+  const seen = await (await call('GET', '/api/advice', { token: tia.token })).text();
+  assert.deepEqual(JSON.parse(seen).suitors.map((s) => s.name), ['c1']);
+  for (const leak of ['segredo', 'Zé', 'Silva']) assert.ok(!seen.includes(leak), leak);
+  assert.equal(JSON.parse(seen).owner, 'bia');
+
+  const advise = (id, body, token = tia.token) => call('PUT', `/api/advice/${id}`, { token, body });
+  assert.equal((await advise('c1', { stance: 'bem', text: 'Gostei' })).status, 200);
+  assert.equal((await advise('c1', { stance: 'mal', text: 'Mudei' })).status, 200);
+  assert.equal((await advise('c1', { stance: 'talvez' })).status, 400);
+  for (const id of ['c2', 'x1', 'nada']) assert.equal((await advise(id, { stance: 'bem' })).status, 404);
+
+  assert.deepEqual((await (await call('GET', '/api/advice', { token: tio.token })).json()).advices, []);
+  const mine = await (await call('GET', '/api/suitors', { as: 'bia' })).json();
+  assert.deepEqual(mine.advices.map((a) => [a.name, a.suitorId, a.stance, a.text]), [['Tia', 'c1', 'mal', 'Mudei']]);
+  assert.ok(!JSON.stringify(mine).includes(tia.token));
+  assert.deepEqual((await (await call('GET', '/api/suitors', { as: 'ana' })).json()).counselors, []);
+
+  assert.equal((await call('GET', '/api/suitors', { token: tia.token })).status, 401);
+  await call('DELETE', `/api/counselors/${tia.counselor.id}`, { as: 'ana' });
+  assert.equal((await call('GET', '/api/advice', { token: tia.token })).status, 200);
+  await call('PUT', '/api/suitors/c1', { as: 'bia', body: { name: 'c1 novo' } });
+  assert.equal((await (await call('GET', '/api/suitors', { as: 'bia' })).json()).advices.length, 1);
+  await call('DELETE', `/api/counselors/${tia.counselor.id}`, { as: 'bia' });
+  assert.equal((await call('GET', '/api/advice', { token: tia.token })).status, 401);
+  assert.equal((await (await call('GET', '/api/suitors', { as: 'bia' })).json()).advices.length, 0);
+});
+
+test('excluir o pretendente leva os pitacos junto', async () => {
+  const { token } = await (await call('POST', '/api/counselors', { as: 'ana', body: { name: 'Lu' } })).json();
+  assert.equal((await call('PUT', '/api/advice/x1', { token, body: { stance: 'bem' } })).status, 200);
+  assert.equal((await call('DELETE', '/api/suitors/x1', { as: 'ana' })).status, 200);
+  assert.deepEqual((await (await call('GET', '/api/advice', { token })).json()).advices, []);
 });
 
 test('não serve arquivos fora da lista', async () => {

@@ -1,3 +1,4 @@
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
@@ -5,16 +6,25 @@ import { clean } from '../site/model.js';
 
 const MAX_BODY = 1024 * 1024;
 const MAX_SUITORS = 200;
+const MAX_COUNSELORS = 30;
+const MAX_ADVICE = 280;
 const SESSION_COOKIE = /^(__Secure-)?better-auth\.session_token=/;
 const ID = /^[\w-]{1,40}$/;
 
 const FILES = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
+  '/view.js': ['view.js', 'text/javascript; charset=utf-8'],
+  '/style.css': ['style.css', 'text/css; charset=utf-8'],
+  '/conselho': ['conselho.html', 'text/html; charset=utf-8'],
+  '/conselho.js': ['conselho.js', 'text/javascript; charset=utf-8'],
   '/model.js': ['model.js', 'text/javascript; charset=utf-8'],
   '/fonts/bagel.woff2': ['fonts/bagel.woff2', 'font/woff2'],
   '/fonts/figtree.woff2': ['fonts/figtree.woff2', 'font/woff2'],
 };
+
+const hashToken = (token) => createHash('sha256').update(token).digest('hex');
+const text = (value, max) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -35,6 +45,26 @@ function openStore(path) {
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       PRIMARY KEY (user_id, id)
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS counselors (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      owner_name TEXT NOT NULL,
+      name TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS counselors_by_user ON counselors (user_id);
+    CREATE TABLE IF NOT EXISTS advices (
+      counselor_id TEXT NOT NULL REFERENCES counselors (id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL,
+      suitor_id TEXT NOT NULL,
+      stance TEXT NOT NULL CHECK (stance IN ('bem', 'mal')),
+      text TEXT NOT NULL,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (counselor_id, suitor_id),
+      FOREIGN KEY (user_id, suitor_id) REFERENCES suitors (user_id, id) ON DELETE CASCADE
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS advices_by_suitor ON advices (user_id, suitor_id);
   `);
   const select = db.prepare('SELECT data FROM suitors WHERE user_id = ? ORDER BY rowid');
   const count = db.prepare('SELECT count(*) AS n FROM suitors WHERE user_id = ?');
@@ -43,7 +73,38 @@ function openStore(path) {
     INSERT INTO suitors (user_id, id, data) VALUES (?, ?, ?)
     ON CONFLICT (user_id, id) DO UPDATE SET data = excluded.data, updated_at = CURRENT_TIMESTAMP
   `);
+  const counselorsOf = db.prepare('SELECT id, name FROM counselors WHERE user_id = ? ORDER BY rowid');
+  const counselorByToken = db.prepare('SELECT id, user_id AS userId, owner_name AS owner, name FROM counselors WHERE token_hash = ?');
+  const insertCounselor = db.prepare('INSERT INTO counselors (id, user_id, owner_name, name, token_hash) VALUES (?, ?, ?, ?, ?)');
+  const removeCounselor = db.prepare('DELETE FROM counselors WHERE user_id = ? AND id = ?');
+  const advicesOf = db.prepare(`
+    SELECT a.suitor_id AS suitorId, a.counselor_id AS counselorId, c.name, a.stance, a.text
+    FROM advices a JOIN counselors c ON c.id = a.counselor_id
+    WHERE a.user_id = ? ORDER BY a.updated_at
+  `);
+  const advicesBy = db.prepare('SELECT suitor_id AS suitorId, stance, text FROM advices WHERE counselor_id = ?');
+  const upsertAdvice = db.prepare(`
+    INSERT INTO advices (counselor_id, user_id, suitor_id, stance, text) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT (counselor_id, suitor_id) DO UPDATE
+    SET stance = excluded.stance, text = excluded.text, updated_at = CURRENT_TIMESTAMP
+  `);
   return {
+    counselors: (user) => counselorsOf.all(user),
+    counselorByToken: (token) => counselorByToken.get(hashToken(token)),
+    addCounselor(user, owner, name) {
+      if (counselorsOf.all(user).length >= MAX_COUNSELORS) {
+        throw new HttpError(409, `Dá para ter até ${MAX_COUNSELORS} conselheiros. Remova um para convidar outro.`);
+      }
+      const id = randomUUID();
+      const token = randomBytes(24).toString('base64url');
+      insertCounselor.run(id, user, owner, name, hashToken(token));
+      return { counselor: { id, name }, token };
+    },
+    removeCounselor: (user, id) => removeCounselor.run(user, id),
+    advices: (user) => advicesOf.all(user),
+    advicesBy: (counselor) => advicesBy.all(counselor),
+    saveAdvice: (counselor, suitorId, stance, comment) =>
+      upsertAdvice.run(counselor.id, counselor.userId, suitorId, stance, comment),
     list: (user) => select.all(user).map((row) => JSON.parse(row.data)),
     remove: (user, id) => remove.run(user, id),
     save(user, suitors) {
@@ -111,16 +172,59 @@ export function createApp({ dbPath, publicUrl, loginUrl }) {
       throw new HttpError(503, 'O login não respondeu. Tente de novo em instantes.');
     }
     if (typeof session?.user?.id !== 'string' || !session.user.id) throw new HttpError(401, 'Entre para continuar.');
-    return session.user.id;
+    return { id: session.user.id, name: text(session.user.name, 60).split(/\s+/)[0] || 'Alguém' };
+  }
+
+  function requireCounselor(request) {
+    const token = request.headers.authorization?.match(/^Bearer ([\w-]{32})$/)?.[1];
+    const counselor = token && store.counselorByToken(token);
+    if (!counselor) throw new HttpError(401, 'Este convite não vale mais. Peça um link novo a quem convidou você.');
+    return counselor;
+  }
+
+  async function counselorApi(request, path) {
+    const counselor = requireCounselor(request);
+    const suitors = store.list(counselor.userId).filter((suitor) => suitor.status !== 'fora');
+    if (path === '/api/advice' && request.method === 'GET') {
+      const visible = new Set(suitors.map((suitor) => suitor.id));
+      return {
+        owner: counselor.owner,
+        counselor: counselor.name,
+        suitors: suitors.map(({ met, ...shared }) => shared),
+        advices: store.advicesBy(counselor.id).filter((advice) => visible.has(advice.suitorId)),
+      };
+    }
+    const suitorId = path.match(/^\/api\/advice\/([^/]+)$/)?.[1];
+    if (suitorId && request.method === 'PUT') {
+      const body = await readJson(request);
+      if (!['bem', 'mal'].includes(body?.stance)) throw new HttpError(400, 'Escolha bem-me-quer ou mal-me-quer.');
+      if (!suitors.some((suitor) => suitor.id === suitorId)) throw new HttpError(404, 'Esse pretendente saiu do jardim.');
+      store.saveAdvice(counselor, suitorId, body.stance, text(body.text, MAX_ADVICE));
+      return { ok: true };
+    }
+    throw new HttpError(404, 'Não encontrado.');
   }
 
   async function api(request, path) {
     const { method } = request;
     if (method === 'GET' && path === '/api/config') return { loginUrl };
     if (method !== 'GET' && request.headers.origin !== publicUrl) throw new HttpError(403, 'Origem não permitida.');
-    const user = await requireUser(request);
+    if (/^\/api\/advice(\/|$)/.test(path)) return counselorApi(request, path);
+    const { id: user, name: owner } = await requireUser(request);
 
-    if (path === '/api/suitors' && method === 'GET') return { suitors: store.list(user) };
+    if (path === '/api/suitors' && method === 'GET') {
+      return { suitors: store.list(user), counselors: store.counselors(user), advices: store.advices(user) };
+    }
+    if (path === '/api/counselors' && method === 'POST') {
+      const name = text((await readJson(request))?.name, 40);
+      if (!name) throw new HttpError(400, 'Dê um nome ao conselheiro.');
+      return store.addCounselor(user, owner, name);
+    }
+    const counselorId = path.match(/^\/api\/counselors\/([^/]+)$/)?.[1];
+    if (counselorId && method === 'DELETE') {
+      store.removeCounselor(user, counselorId);
+      return { ok: true };
+    }
     if (path === '/api/suitors' && method === 'POST') {
       const body = await readJson(request);
       const suitors = Array.isArray(body) ? body.map(clean) : [];
