@@ -36,7 +36,7 @@ function render(){
 }
 function chip(p,news){const n=opinionsOn(p).length,f=news.filter(x=>x.suitorId===p.id).length;return n?`<span class="tally${f?" has-new":""}">${f?f+(f===1?" pitaco novo":" pitacos novos"):howMany(n)}</span>`:""}
 function renderNews(news){
- $("badge").hidden=!news.length;$("badge").textContent=news.length;$("badge").setAttribute("aria-label",news.length+(news.length===1?" novo":" novos"));
+ document.querySelectorAll(".badge").forEach(b=>{b.hidden=!news.length;b.textContent=news.length;b.setAttribute("aria-label",news.length+(news.length===1?" novo":" novos"))});
  const last=news.at(-1),p=last&&list.find(q=>q.id===last.suitorId);$("news").hidden=!p;if(!p)return;
  $("news").innerHTML=`<span>${news.length===1?`<b>${esc(last.name)}</b> deu um pitaco sobre <b>${esc(p.name)}</b>`:`Você tem <b>${news.length} pitacos novos</b>`}</span><span class="go">Ler</span>`;
 }
@@ -107,7 +107,8 @@ $("emptyFlower").innerHTML=$("guestFlower").innerHTML=flower({pros:[1,3,2,3,1,2]
 $("new").onclick=()=>open();
 $("garden").onclick=$("compostList").onclick=$("feed").onclick=e=>{const b=e.target.closest("[data-id]");if(b)openCard(list.find(p=>p.id===b.dataset.id))};
 $("news").onclick=()=>location.hash="pitacos";
-$("cardClose").onclick=()=>$("card").close();
+const cardNav=$("nav").cloneNode(true);cardNav.removeAttribute("id");cardNav.hidden=false;$("card").append(cardNav);
+cardNav.onclick=e=>{const a=e.target.closest("[data-go]");if(a&&a.dataset.go===view){e.preventDefault();$("card").close()}};
 $("editor").addEventListener("close",()=>{const p=list.find(q=>q.id===returnTo);returnTo=null;if(p)openCard(p)});
 const DIALOGS=["card","editor","oracle"];
 document.querySelectorAll("[data-back]").forEach(b=>b.onclick=()=>b.closest("dialog").close());

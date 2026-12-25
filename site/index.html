@@ -13,7 +13,7 @@
 <header class="sky">
  <div class="intro">
   <div><h1>Bem-me-quer</h1><p class="about">Cada pretendente é uma flor. Quanto mais pontos, mais alta ela cresce. Os prós dão cor às pétalas e os contras murcham.</p></div>
-  <nav id="nav" aria-label="Partes do app" hidden><ul><li><a href="#jardim" data-go="jardim"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="2.4"/><path d="M12 5.6c-3-5 3-5 0 0m0 4.8c-3 5 3 5 0 0M9.600 8c-5-3-5 3 0 0m4.800 0c5-3 5 3 0 0M12 14v8m0-2c-3 0-4-1-4-3m4 3c3 0 4-1 4-3"/></svg><span>Jardim</span></a></li><li><a href="#pitacos" data-go="pitacos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12h-9l-5 4v-4H4z"/></svg><span>Pitacos</span><b class="badge" id="badge" hidden></b></a></li><li><a href="#comparar" data-go="comparar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20V9m5 11V4m5 16v-7M3 20h18"/></svg><span>Comparar</span></a></li><li><a href="#conselheiros" data-go="conselheiros"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.500"/><path d="M2.500 20c0-8 13-8 13 0M16 5c4 0 4 6 0 6m2 3c2.500 1 3.500 3 3.500 6"/></svg><span>Conselheiros</span></a></li></ul></nav>
+  <nav id="nav" class="nav" aria-label="Partes do app" hidden><ul><li><a href="#jardim" data-go="jardim"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="2.4"/><path d="M12 5.6c-3-5 3-5 0 0m0 4.8c-3 5 3 5 0 0M9.600 8c-5-3-5 3 0 0m4.800 0c5-3 5 3 0 0M12 14v8m0-2c-3 0-4-1-4-3m4 3c3 0 4-1 4-3"/></svg><span>Jardim</span></a></li><li><a href="#pitacos" data-go="pitacos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12h-9l-5 4v-4H4z"/></svg><span>Pitacos</span><b class="badge" hidden></b></a></li><li><a href="#comparar" data-go="comparar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20V9m5 11V4m5 16v-7M3 20h18"/></svg><span>Comparar</span></a></li><li><a href="#conselheiros" data-go="conselheiros"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.500"/><path d="M2.500 20c0-8 13-8 13 0M16 5c4 0 4 6 0 6m2 3c2.500 1 3.500 3 3.500 6"/></svg><span>Conselheiros</span></a></li></ul></nav>
  </div>
  <button class="news" id="news" hidden></button>
  <ol class="garden" id="garden" hidden aria-label="Pretendentes, do maior para o menor em pontos"></ol>
@@ -40,9 +40,8 @@
 <footer class="wrap foot" id="foot" hidden><p>Seus pretendentes ficam guardados na sua conta. Entre em outro aparelho e o jardim estará lá.</p><div class="row"><button class="btn soft" id="logout">Sair</button><button class="btn soft" id="leave" hidden>Excluir minha conta</button><a href="/privacidade" class="quiet">Privacidade</a></div></footer>
 
 <dialog id="card" aria-labelledby="cardTitle">
- <div class="head"><button type="button" class="back" data-back><span aria-hidden="true">←</span> Voltar</button><div id="cardFlower"></div><div><h2 id="cardTitle" tabindex="-1" autofocus></h2><p id="cardInfo"></p></div></div>
+ <div class="head"><button type="button" class="back" data-back><span aria-hidden="true">←</span> Voltar</button><button type="button" class="back edit" id="cardEdit">Editar</button><div id="cardFlower"></div><div><h2 id="cardTitle" tabindex="-1" autofocus></h2><p id="cardInfo"></p></div></div>
  <div class="body" id="cardBody"></div>
- <div class="actions"><button class="btn" id="cardEdit">Editar</button><button class="btn soft" id="cardClose">Voltar</button></div>
 </dialog>
 
 <dialog id="editor" aria-labelledby="edTitle"><form id="form" novalidate>
