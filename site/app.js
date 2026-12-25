@@ -58,7 +58,7 @@ function openCard(p){
  $("cardTitle").textContent=p.name;$("cardFlower").innerHTML=flower(p,s);$("cardInfo").textContent=pts(s)+". "+statusName(p)+"."+(p.met?" Vocês se conheceram em: "+p.met+".":"");
  const traits=(t,k,sg)=>`<section><h3>${t}</h3>${p[k].length?`<ul class="items">${p[k].map(i=>`<li><div>${esc(i.t)}</div><b>${sg}${i.w*3}</b></li>`).join("")}</ul>`:"<p>Nenhum ainda.</p>"}</section>`;
  $("cardBody").innerHTML=`<section><h3>Pitacos</h3>${o.length?`<p>${tally(p)}</p><ul class="opinions">${o.map(x=>adviceHtml(x,fresh.has(adviceKey(x)))).join("")}</ul>`:'<p>Ninguém opinou ainda. <a href="#conselheiros">Convidar conselheiro</a></p>'}</section><div class="two">${traits("Prós","pros","+")}${traits("Contras","cons","−")}</div><section><h3>Notas do coração</h3><dl class="notes">${CRIT.map(([k,t])=>`<div><dt>${t}</dt><dd>${p.r[k]} de 5</dd></div>`).join("")}</dl></section>`;
- $("cardEdit").onclick=()=>{$("card").close();open(p);returnTo=p.id};$("card").showModal();$("card").scrollTop=0;render();
+ $("cardEdit").onclick=()=>{$("card").close();open(p);returnTo=p.id};showDialog("card");$("card").scrollTop=0;render();
 }
 function renderCompare(a){
  if(picked&&picked.length&&!a.some(p=>picked.includes(p.id)))picked=null;
@@ -78,6 +78,7 @@ function renderCompare(a){
  }
  $("compare").innerHTML=h;
 }
+function showDialog(id){$(id).showModal();if(!history.state?.dialog)history.pushState({dialog:true},"")}
 function open(p){
  returnTo=null;
  isNew=!p;draft=p?structuredClone(p):clean({name:"x",color:COLORS[list.length%COLORS.length][0]});if(isNew)draft.name="";
@@ -86,7 +87,7 @@ function open(p){
  $("prosText").value=$("consText").value="";$("prosW").value=$("consW").value="1";
  document.querySelectorAll("#colors input").forEach(i=>i.checked=i.value===draft.color);
  CRIT.forEach(([k])=>$("r-"+k).value=draft.r[k]);
- $("name").removeAttribute("aria-invalid");preview();items("pros");items("cons");$("editor").showModal();$("editor").scrollTop=0;
+ $("name").removeAttribute("aria-invalid");preview();items("pros");items("cons");showDialog("editor");$("editor").scrollTop=0;
 }
 function preview(){
  const s=score(draft);$("edTitle").textContent=draft.name.trim()||"Nova flor";$("edFlower").innerHTML=flower(draft,s);
@@ -108,6 +109,11 @@ $("garden").onclick=$("compostList").onclick=$("feed").onclick=e=>{const b=e.tar
 $("news").onclick=()=>location.hash="pitacos";
 $("cardClose").onclick=()=>$("card").close();
 $("editor").addEventListener("close",()=>{const p=list.find(q=>q.id===returnTo);returnTo=null;if(p)openCard(p)});
+const DIALOGS=["card","editor","oracle"];
+document.querySelectorAll("[data-back]").forEach(b=>b.onclick=()=>b.closest("dialog").close());
+$("card").addEventListener("click",e=>{if(e.target===$("card"))$("card").close()});
+DIALOGS.forEach(d=>$(d).addEventListener("close",()=>{if(!DIALOGS.some(x=>$(x).open)&&history.state?.dialog)history.back()}));
+addEventListener("popstate",()=>{if(!history.state?.dialog)DIALOGS.forEach(d=>{if($(d).open)$(d).close()})});
 addEventListener("hashchange",()=>{if(!$("main").hidden)go(true)});
 $("form").addEventListener("input",e=>{const t=e.target;if(t.dataset.r)draft.r[t.dataset.r]=+t.value;else if(t.name==="color")draft.color=t.value;else if(["name","met","status"].includes(t.id))draft[t.id]=t.value;else return;preview()});
 $("form").addEventListener("click",e=>{const t=e.target;if(t.dataset.add){add(t.dataset.add);$(t.dataset.add+"Text").focus()}else if(t.dataset.rm){draft[t.dataset.rm].splice(+t.dataset.n,1);items(t.dataset.rm);preview();$(t.dataset.rm+"Text").focus()}});
@@ -123,7 +129,7 @@ $("del").onclick=async()=>{if($("del").textContent==="Excluir"){$("del").textCon
  try{await api("DELETE","suitors/"+draft.id);list=list.filter(p=>p.id!==draft.id);advices=advices.filter(x=>x.suitorId!==draft.id);$("editor").close();render();toast(draft.name+" foi excluído do jardim.")}
  catch(x){toastIn(x.message)}finally{$("del").disabled=false}};
 $("compare").addEventListener("change",e=>{if(e.target.type!=="checkbox")return;const id=e.target.value;picked=(picked||[]).filter(x=>x!==id&&list.some(p=>p.id===x&&p.status!=="fora"));if(e.target.checked)picked.push(id);renderCompare(active());const f=document.querySelector(`#compare input[value="${id}"]`);if(f)f.focus()});
-$("compare").addEventListener("click",e=>{const b=e.target.closest("[data-id]");if(b)return openCard(list.find(p=>p.id===b.dataset.id));if(e.target.id!=="ask")return;names=active().filter(p=>picked.includes(p.id)).map(p=>p.name);petals=8+Math.floor(Math.random()*6);turn=Math.floor(Math.random()*names.length);$("say").textContent="Pense com carinho…";$("pluck").hidden=false;drawOracle();$("oracle").showModal()});
+$("compare").addEventListener("click",e=>{const b=e.target.closest("[data-id]");if(b)return openCard(list.find(p=>p.id===b.dataset.id));if(e.target.id!=="ask")return;names=active().filter(p=>picked.includes(p.id)).map(p=>p.name);petals=8+Math.floor(Math.random()*6);turn=Math.floor(Math.random()*names.length);$("say").textContent="Pense com carinho…";$("pluck").hidden=false;drawOracle();showDialog("oracle")});
 let total=0;
 function drawOracle(){if($("oracle").open===false)total=petals;const w=clamp(150/total,9,17);$("orFlower").innerHTML=`<svg viewBox="-64 -64 128 128" aria-hidden="true">${Array.from({length:petals},(_,i)=>`<ellipse transform="rotate(${360/total*i})" cy="-34" rx="${w}" ry="24" fill="#c2185b" stroke="#470a33" stroke-width="1.6"/>`).join("")}<circle r="18" fill="#ffcb3d" stroke="#470a33" stroke-width="1.6"/></svg>`}
 $("pluck").onclick=()=>{if(petals<1)return;petals--;const n=names[turn++%names.length];$("say").textContent=petals?n+"…":"A flor escolheu "+n+"!";drawOracle();if(!petals){$("pluck").hidden=true;$("orClose").focus()}};

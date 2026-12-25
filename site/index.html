@@ -40,13 +40,13 @@
 <footer class="wrap foot" id="foot" hidden><p>Seus pretendentes ficam guardados na sua conta. Entre em outro aparelho e o jardim estará lá.</p><div class="row"><button class="btn soft" id="logout">Sair</button><button class="btn soft" id="leave" hidden>Excluir minha conta</button><a href="/privacidade" class="quiet">Privacidade</a></div></footer>
 
 <dialog id="card" aria-labelledby="cardTitle">
- <div class="head"><div id="cardFlower"></div><div><h2 id="cardTitle" tabindex="-1" autofocus></h2><p id="cardInfo"></p></div></div>
+ <div class="head"><button type="button" class="back" data-back><span aria-hidden="true">←</span> Voltar</button><div id="cardFlower"></div><div><h2 id="cardTitle" tabindex="-1" autofocus></h2><p id="cardInfo"></p></div></div>
  <div class="body" id="cardBody"></div>
- <div class="actions"><button class="btn" id="cardEdit">Editar</button><button class="btn soft" id="cardClose">Fechar</button></div>
+ <div class="actions"><button class="btn" id="cardEdit">Editar</button><button class="btn soft" id="cardClose">Voltar</button></div>
 </dialog>
 
 <dialog id="editor" aria-labelledby="edTitle"><form id="form" novalidate>
- <div class="head"><div id="edFlower"></div><div><h2 id="edTitle" tabindex="-1" autofocus></h2><p id="edScore" aria-live="polite"></p></div></div>
+ <div class="head"><button type="button" class="back" data-back><span aria-hidden="true">←</span> Voltar</button><div id="edFlower"></div><div><h2 id="edTitle" tabindex="-1" autofocus></h2><p id="edScore" aria-live="polite"></p></div></div>
  <div class="body">
   <div class="two">
    <label class="field">Nome ou apelido<input type="text" id="name" maxlength="40" autocomplete="off"></label>

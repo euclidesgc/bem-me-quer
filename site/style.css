@@ -101,6 +101,8 @@ dialog{border:0;border-radius:28px;padding:0;width:min(780px,calc(100vw - 1.5rem
 dialog::backdrop{background:rgba(71,10,51,.72)}
 .head{background:var(--sky);padding:1rem 1.5rem;display:flex;align-items:center;gap:1rem}
 .head svg{width:128px;height:128px;flex:none}
+.back{flex:0 0 100%;border:0;background:none;padding:0;min-height:44px;text-align:left;font-weight:700;color:var(--rose);font-size:1.1rem}
+.head{flex-wrap:wrap}.head>div:last-child{flex:1;min-width:0}
 .head h2{font-size:clamp(1.6rem,5vw,2.3rem);overflow-wrap:anywhere}
 .head h2:focus{outline:0}
 .head p{margin:.4rem 0 0}
@@ -190,10 +192,12 @@ textarea{width:100%;font:inherit;color:inherit;min-height:88px;border:2px solid 
  .badge{position:absolute;top:0;left:calc(50% + 6px);box-shadow:0 0 0 2px #fff}
  #foot{padding-bottom:calc(6rem + env(safe-area-inset-bottom))}
  .toast{bottom:calc(5.5rem + env(safe-area-inset-bottom));border-radius:18px;text-align:center}
- #editor{width:100vw;max-width:none;height:100dvh;max-height:none;border-radius:0;margin:0}
+ #editor,#card{width:100vw;max-width:none;height:100dvh;max-height:none;border-radius:0;margin:0}
  #form{min-height:100%;display:flex;flex-direction:column}
+ #card[open]{display:flex;flex-direction:column}#card .body{flex:1 0 auto;align-content:start;padding:1.25rem 1rem}#card .actions .btn{flex:1}
  #form .body{flex:1;padding:1.25rem 1rem}
- .head{position:sticky;top:0;z-index:2;gap:.5rem;padding:calc(.4rem + env(safe-area-inset-top)) 1rem .4rem .5rem}
+ .head{position:sticky;top:0;z-index:2;gap:0 .5rem;padding:calc(.2rem + env(safe-area-inset-top)) 1rem .4rem .5rem}
+ .back{padding-left:.5rem}
  .head svg{width:84px;height:84px;display:block}
  .head h2{font-size:1.35rem;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
  .head p{margin:.2rem 0 0;font-size:1rem;line-height:1.3}
