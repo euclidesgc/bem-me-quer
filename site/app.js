@@ -88,11 +88,6 @@ let total=0;
 function drawOracle(){if($("oracle").open===false)total=petals;const w=clamp(150/total,9,17);$("orFlower").innerHTML=`<svg viewBox="-64 -64 128 128" aria-hidden="true">${Array.from({length:petals},(_,i)=>`<ellipse transform="rotate(${360/total*i})" cy="-34" rx="${w}" ry="24" fill="#c2185b" stroke="#470a33" stroke-width="1.6"/>`).join("")}<circle r="18" fill="#ffcb3d" stroke="#470a33" stroke-width="1.6"/></svg>`}
 $("pluck").onclick=()=>{if(petals<1)return;petals--;const n=names[turn++%names.length];$("say").textContent=petals?n+"…":"A flor escolheu "+n+"!";drawOracle();if(!petals){$("pluck").hidden=true;$("orClose").focus()}};
 $("orClose").onclick=()=>$("oracle").close();
-$("export").onclick=()=>{const u=URL.createObjectURL(new Blob([JSON.stringify(list,null,1)],{type:"application/json"})),a=document.createElement("a");a.href=u;a.download="bem-me-quer.json";a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)};
-$("import").onclick=()=>$("file").click();
-$("file").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;let inn=[];try{inn=JSON.parse(await f.text()).map(clean).filter(Boolean)}catch(x){}
- if(!inn.length){toast("Esse arquivo não é uma cópia do Bem-me-quer.");return}
- busy($("import"),async()=>{await saveMany(inn);toast("Cópia aberta. O que já estava aqui foi mantido.")})};
 $("bringBtn").onclick=()=>busy($("bringBtn"),async()=>{await saveMany(local());localStorage.removeItem(KEY);render();toast("Tudo na sua conta.")});
 $("samples").onclick=()=>{const m=(name,met,status,color,v,pros,cons)=>clean({name,met,status,color,r:Object.fromEntries(CRIT.map(([k],i)=>[k,v[i]])),pros:pros.map(([t,w])=>({t,w})),cons:cons.map(([t,w])=>({t,w}))});
  busy($("samples"),()=>saveMany([m("Boto","Festa na beira do rio","papo",COLORS[0][0],[5,4,3,4,0],[["Dança muito bem",2],["Sempre de terno branco",1],["Nada como ninguém",1]],[["Some antes de amanhecer",3],["Nunca tira o chapéu",2]]),m("Príncipe Encantado","Baile no castelo","saindo",COLORS[1][0],[3,2,4,2,5],[["Tem cavalo próprio",1],["Devolve sapato perdido",3],["Família bem estruturada",2]],[["A madrasta vem junto",2]]),m("Saci","Num redemoinho","olho",COLORS[2][0],[3,5,2,4,1],[["Faz rir até chorar",3]],[["Esconde as coisas da casa",2],["Vive fumando cachimbo",2]])]))};

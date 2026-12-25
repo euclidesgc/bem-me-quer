@@ -18,9 +18,9 @@ O acesso exige sessão no login central. O servidor repassa só o cookie de sess
 
 Conselheiros entram sem conta, por um link individual (`/conselho#<código>`). O código fica depois do `#`, então não vai para os logs, e o banco guarda só o hash dele. Cada conselheiro vê nomes, notas, prós e contras de quem está no jardim, e só os próprios pitacos. Remover o conselheiro invalida o link e apaga os pitacos dele. Pitacos não mudam a pontuação.
 
-Os dados ficam em um arquivo SQLite no volume `/data`. "Baixar cópia" e "Abrir cópia" exportam e importam um JSON.
+Os dados ficam em um arquivo SQLite no volume `/data`.
 
-**Este repositório é público: não versione cópias exportadas nem o banco.**
+**Este repositório é público: não versione o banco.**
 
 ## Variáveis de ambiente
 
