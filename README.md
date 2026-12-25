@@ -8,23 +8,42 @@ No ar em https://bem-me-quer.bmjtech.com.br
 
 De 0 a 100. A base é a média de cinco notas de 0 a 5 (química, bom humor, carinho, conversa e responsabilidade). Cada pró soma e cada contra tira 3, 6 ou 9 pontos, conforme o peso.
 
-## Dados
+## Como funciona
 
-Não há servidor de dados nem login. Tudo fica no `localStorage` do navegador. "Baixar cópia" e "Abrir cópia" exportam e importam um JSON.
+- `site/`: a página, sem dependências nem etapa de build.
+- `server/`: Node com SQLite embutido (`node:sqlite`), também sem dependências. Serve a página e a API.
+- `site/model.js`: a validação de um pretendente, usada pelos dois lados.
 
-**Este repositório é público: não versione cópias exportadas.**
+O acesso exige sessão no login central. O servidor repassa só o cookie de sessão ao login, recebe o `id` do usuário e filtra tudo por ele: cada pessoa só vê o próprio jardim. Escritas só são aceitas quando a origem é `PUBLIC_URL`.
 
-## Rodar
+Os dados ficam em um arquivo SQLite no volume `/data`. "Baixar cópia" e "Abrir cópia" exportam e importam um JSON.
+
+**Este repositório é público: não versione cópias exportadas nem o banco.**
+
+## Variáveis de ambiente
+
+| Variável     | Para quê                                                      |
+| ------------ | ------------------------------------------------------------- |
+| `PUBLIC_URL` | Endereço público do site, para conferir a origem das escritas |
+| `LOGIN_URL`  | Endereço público do login central                             |
+| `DB_PATH`    | Arquivo do banco. Na imagem, `/data/bem-me-quer.db`           |
+| `PORT`       | Porta. Padrão `3000`                                          |
+
+## Rodar e testar
+
+Precisa do Node 24.
 
 ```bash
-python3 -m http.server 4173 --directory site
+mkdir -p data
+PUBLIC_URL=http://localhost:3000 LOGIN_URL=https://login.bmjtech.com.br npm start
+npm test
 ```
 
-É um único `site/index.html`, sem dependências nem etapa de build.
+Em `localhost` a página abre, mas o cookie do login central não chega: ele só vale em `*.bmjtech.com.br`.
 
 ## Publicar
 
-O `Dockerfile` serve a pasta `site/` com nginx na porta 80. No Coolify, use o build pack **Dockerfile**.
+No Coolify, build pack **Dockerfile**, porta 3000, `PUBLIC_URL` e `LOGIN_URL` definidas e um volume persistente em `/data`. Sem o volume, os dados somem a cada publicação. A verificação de saúde é `/health`.
 
 ## Fontes
 
