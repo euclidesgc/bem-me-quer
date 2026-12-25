@@ -9,12 +9,13 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-16 -16 32 32'%3E%3Cg fill='%23c2185b'%3E%3Ccircle cy='-9' r='6'/%3E%3Ccircle cx='9' cy='-2' r='6'/%3E%3Ccircle cx='5' cy='8' r='6'/%3E%3Ccircle cx='-5' cy='8' r='6'/%3E%3Ccircle cx='-9' cy='-2' r='6'/%3E%3C/g%3E%3Ccircle r='6' fill='%23ffcb3d'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body data-view="jardim">
 <header class="sky">
  <div class="intro">
-  <div><h1>Bem-me-quer</h1><p>Cada pretendente é uma flor. Quanto mais pontos, mais alta ela cresce. Os prós dão cor às pétalas e os contras murcham.</p></div>
-  <button class="btn" id="new" hidden>Plantar pretendente</button>
+  <div><h1>Bem-me-quer</h1><p class="about">Cada pretendente é uma flor. Quanto mais pontos, mais alta ela cresce. Os prós dão cor às pétalas e os contras murcham.</p></div>
+  <nav id="nav" aria-label="Partes do app" hidden><ul><li><a href="#jardim" data-go="jardim"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="2.4"/><path d="M12 5.6c-3-5 3-5 0 0m0 4.8c-3 5 3 5 0 0M9.600 8c-5-3-5 3 0 0m4.800 0c5-3 5 3 0 0M12 14v8m0-2c-3 0-4-1-4-3m4 3c3 0 4-1 4-3"/></svg><span>Jardim</span></a></li><li><a href="#pitacos" data-go="pitacos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12h-9l-5 4v-4H4z"/></svg><span>Pitacos</span><b class="badge" id="badge" hidden></b></a></li><li><a href="#comparar" data-go="comparar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20V9m5 11V4m5 16v-7M3 20h18"/></svg><span>Comparar</span></a></li><li><a href="#conselheiros" data-go="conselheiros"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.500"/><path d="M2.500 20c0-8 13-8 13 0M16 5c4 0 4 6 0 6m2 3c2.500 1 3.500 3 3.500 6"/></svg><span>Conselheiros</span></a></li></ul></nav>
  </div>
+ <button class="news" id="news" hidden></button>
  <ol class="garden" id="garden" hidden aria-label="Pretendentes, do maior para o menor em pontos"></ol>
  <div class="empty" id="guest" hidden><div id="guestFlower"></div><div><h2>Seu jardim tem portão</h2><p id="guestText">Entre com a sua conta para plantar, pontuar e comparar seus pretendentes em qualquer aparelho.</p><p id="loginError" role="alert" hidden><b>O login não foi concluído. Tente de novo.</b></p><form id="emailForm" class="enter" hidden><label class="field">Seu e-mail<input type="email" id="email" autocomplete="email" inputmode="email" maxlength="254" required></label><button class="btn">Receber código</button></form>
   <form id="codeForm" class="enter" hidden novalidate><p id="codeText"></p><label class="field">Código de 6 números<input type="text" id="code" autocomplete="one-time-code" inputmode="numeric" maxlength="7"></label><div class="row"><button class="btn">Entrar</button><button type="button" class="btn soft" id="otherEmail">Usar outro e-mail</button></div></form>
@@ -25,16 +26,24 @@
  <div class="ground"></div>
 </header>
 <main id="main" hidden>
- <section class="wrap" id="bring" hidden><div class="compare"><h2>Há flores neste navegador</h2><p id="bringText"></p><button class="btn" id="bringBtn">Levar para minha conta</button></div></section>
- <section class="wrap" id="compareSec"><div class="compare"><h2>Quem leva a melhor?</h2><div id="compare"></div></div></section>
- <section class="wrap" id="council" style="padding-top:0"><div class="panel"><h2>Conselheiros</h2>
+ <section class="wrap plot" data-view="jardim"><p id="hint"></p><button class="btn" id="new">Plantar pretendente</button></section>
+ <section class="wrap" data-view="pitacos"><div class="panel"><h2 tabindex="-1">Pitacos</h2><div id="feed"></div></div></section>
+ <section class="wrap" id="bring" data-view="jardim" hidden><div class="compare"><h2>Há flores neste navegador</h2><p id="bringText"></p><button class="btn" id="bringBtn">Levar para minha conta</button></div></section>
+ <section class="wrap" id="compareSec" data-view="comparar"><div class="compare"><h2 tabindex="-1">Quem leva a melhor?</h2><div id="compare"></div></div></section>
+ <section class="wrap" id="council" data-view="conselheiros"><div class="panel"><h2 tabindex="-1">Conselheiros</h2>
   <p>Convide quem você confia para dar pitaco. Quem abrir o link vê os nomes, as notas, os prós e os contras de quem está no jardim. Os dispensados e o lugar onde vocês se conheceram ficam só com você.</p>
   <form class="inline" id="invite"><label class="field">Nome do conselheiro<input type="text" id="counselorName" maxlength="40" autocomplete="off" required></label><button class="btn" id="inviteBtn">Criar convite</button></form>
   <div class="linkbox" id="linkBox" hidden><p id="linkText" tabindex="-1"></p><input type="text" id="link" readonly aria-label="Link do convite"><div class="row" style="margin-top:.75rem"><button class="btn" id="share">Enviar convite</button><button class="btn soft" id="copy">Copiar link</button></div></div>
   <ul class="people" id="people"></ul></div></section>
- <section class="wrap compost" id="compost"><h2>Compostagem</h2><p>Quem já foi dispensado. Vira adubo, mas pode voltar.</p><ul id="compostList"></ul></section>
+ <section class="wrap compost" id="compost" data-view="jardim"><h2>Compostagem</h2><p>Quem já foi dispensado. Vira adubo, mas pode voltar.</p><ul id="compostList"></ul></section>
 </main>
 <footer class="wrap foot" id="foot" hidden><p>Seus pretendentes ficam guardados na sua conta. Entre em outro aparelho e o jardim estará lá.</p><div class="row"><button class="btn soft" id="logout">Sair</button><button class="btn soft" id="leave" hidden>Excluir minha conta</button><a href="/privacidade" class="quiet">Privacidade</a></div></footer>
+
+<dialog id="card" aria-labelledby="cardTitle">
+ <div class="head"><div id="cardFlower"></div><div><h2 id="cardTitle" tabindex="-1" autofocus></h2><p id="cardInfo"></p></div></div>
+ <div class="body" id="cardBody"></div>
+ <div class="actions"><button class="btn" id="cardEdit">Editar</button><button class="btn soft" id="cardClose">Fechar</button></div>
+</dialog>
 
 <dialog id="editor" aria-labelledby="edTitle"><form id="form" novalidate>
  <div class="head"><div id="edFlower"></div><div><h2 id="edTitle" tabindex="-1" autofocus></h2><p id="edScore" aria-live="polite"></p></div></div>
@@ -50,7 +59,6 @@
    <fieldset><legend>Prós</legend><ul class="items" id="prosList"></ul><div class="add"><input type="text" id="prosText" aria-label="Novo pró" placeholder="Cozinha bem" maxlength="90"><select id="prosW" aria-label="Peso do pró"></select><button type="button" class="btn soft" data-add="pros">Adicionar pró</button></div></fieldset>
    <fieldset><legend>Contras</legend><ul class="items" id="consList"></ul><div class="add"><input type="text" id="consText" aria-label="Novo contra" placeholder="Demora três dias para responder" maxlength="90"><select id="consW" aria-label="Peso do contra"></select><button type="button" class="btn soft" data-add="cons">Adicionar contra</button></div></fieldset>
   </div>
-  <fieldset id="opinionsBox"><legend>Pitacos</legend><ul class="opinions" id="opinions"></ul></fieldset>
   <p style="margin:0">A conta: a média das notas vale até 100. Cada pró soma e cada contra tira 3, 6 ou 9 pontos, conforme o peso.</p>
  </div>
  <div class="actions"><button class="btn" type="submit" id="submit">Salvar</button><button class="btn soft" type="button" id="cancel">Cancelar</button><button class="btn soft push" type="button" id="del">Excluir</button></div>

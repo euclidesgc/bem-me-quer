@@ -108,6 +108,7 @@ test('conselheiro vê o jardim sem os dispensados nem onde se conheceram, e opin
   assert.deepEqual((await (await call('GET', '/api/advice', { token: tio.token })).json()).advices, []);
   const mine = await (await call('GET', '/api/suitors', { as: 'bia' })).json();
   assert.deepEqual(mine.advices.map((a) => [a.name, a.suitorId, a.stance, a.text]), [['Tia', 'c1', 'mal', 'Mudei']]);
+  assert.match(mine.advices[0].updatedAt, /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/);
   assert.ok(!JSON.stringify(mine).includes(tia.token));
   assert.deepEqual((await (await call('GET', '/api/suitors', { as: 'ana' })).json()).counselors, []);
 

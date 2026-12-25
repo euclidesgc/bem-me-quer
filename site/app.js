@@ -5,6 +5,15 @@ const PW=["Fofo (+3)","Conta muito (+6)","Casava amanhã (+9)"],CW=["Dá para re
 let advices=[],counselors=[],list=[],picked=null,draft=null,isNew=false,petals=0,turn=0,names=[],toastT;
 function local(){try{return(JSON.parse(localStorage.getItem(KEY))||[]).map(clean).filter(Boolean)}catch(e){return[]}}
 async function api(...args){try{return await request(...args)}catch(e){if(e.status===401)e.message="Sua sessão terminou. Entre de novo em outra aba e repita.";throw e}}
+const SEEN="bem-me-quer.pitacos-lidos",VIEWS=["jardim","pitacos","comparar","conselheiros"];
+let view="jardim",shown=new Set(),returnTo=null;
+const adviceKey=x=>[x.counselorId,x.suitorId,x.updatedAt].join("/");
+function seen(){try{return new Set(JSON.parse(localStorage.getItem(SEEN))||[])}catch(e){return new Set()}}
+const unread=()=>{const s=seen();return advices.filter(x=>!s.has(adviceKey(x)))};
+function markSeen(xs){const s=seen();xs.forEach(x=>s.add(adviceKey(x)));try{localStorage.setItem(SEEN,JSON.stringify(advices.map(adviceKey).filter(k=>s.has(k))))}catch(e){}}
+const howMany=n=>n===1?"1 pitaco":n+" pitacos";
+function when(x){const d=new Date(x.updatedAt.replace(" ","T")+"Z"),day=v=>new Date(v).setHours(0,0,0,0),n=Math.round((day(Date.now())-day(d))/864e5);return n<1?"hoje":n===1?"ontem":d.toLocaleDateString("pt-BR",{day:"numeric",month:"long"})}
+const adviceHtml=(x,isFresh,about="")=>`<li class="${x.stance}"><div class="by"><b>${esc(x.name)}</b>${isFresh?'<span class="fresh">Novo</span>':""}<span>${when(x)}</span></div><p class="stanceline">${STANCES[x.stance]}${about}</p>${x.text?`<p>${esc(x.text)}</p>`:""}</li>`;
 const opinionsOn=p=>advices.filter(x=>x.suitorId===p.id);
 function tally(p){const o=opinionsOn(p),yes=o.filter(x=>x.stance==="bem").length;return o.length?yes+" a favor, "+(o.length-yes)+" contra":""}
 function put(ps){const m=new Map(list.map(p=>[p.id,p]));ps.forEach(p=>m.set(p.id,p));list=[...m.values()]}
@@ -14,14 +23,42 @@ function toast(m){$("toast").textContent=m;$("toast").hidden=false;clearTimeout(
 const active=()=>list.filter(p=>p.status!=="fora").sort((a,b)=>score(b)-score(a)||a.name.localeCompare(b.name));
 
 function render(){
- const a=active(),mine=local();
+ const a=active(),mine=local(),news=unread();
  $("bring").hidden=!mine.length;$("bringText").textContent=mine.length===1?"Um pretendente foi cadastrado aqui antes de existir a conta.":mine.length+" pretendentes foram cadastrados aqui antes de existir a conta.";
- $("garden").hidden=!a.length;$("empty").hidden=!!list.length;
- $("garden").innerHTML=a.map(p=>{const s=score(p);return`<li><button class="plant" data-id="${p.id}" aria-label="${esc(p.name)}, ${pts(s)}, ${statusName(p)}${tally(p)?", pitacos: "+tally(p):""}. Abrir">${flower(p,s)}<span class="stem" style="height:${78+s*1.7}px"></span><span class="tag"><b>${esc(p.name)}</b><span>${statusName(p)}</span>${tally(p)?`<span class="tally">${tally(p)}</span>`:""}</span></button></li>`}).join("");
+ $("garden").hidden=!a.length;document.querySelector(".about").hidden=!!a.length;$("empty").hidden=!!list.length;
+ $("garden").innerHTML=a.map(p=>{const s=score(p);return`<li><button class="plant" data-id="${p.id}" aria-label="${esc(p.name)}, ${pts(s)}, ${statusName(p)}${tally(p)?", pitacos: "+tally(p):""}. Abrir">${flower(p,s)}<span class="stem" style="height:${78+s*1.7}px"></span><span class="tag"><b>${esc(p.name)}</b><span>${statusName(p)}</span>${chip(p,news)}</span></button></li>`}).join("");
+ renderNews(news);renderFeed();
+ const g=$("garden");$("hint").textContent=!a.length?"":"Toque numa flor para abrir a ficha. Quanto mais pontos, mais alta ela cresce."+(g.scrollWidth>g.clientWidth+4?" Arraste para o lado para ver todas.":"");
  const out=list.filter(p=>p.status==="fora");$("compost").hidden=!out.length;
  $("compostList").innerHTML=out.map(p=>`<li><button data-id="${p.id}">${esc(p.name)}, ${pts(score(p))}</button></li>`).join("");
- $("people").innerHTML=counselors.map(c=>{const n=advices.filter(x=>x.counselorId===c.id).length;return`<li><div><b>${esc(c.name)}</b>${n===0?"Nenhum pitaco ainda":n===1?"1 pitaco":n+" pitacos"}</div><button class="btn soft" data-drop="${c.id}">Remover</button></li>`}).join("");
+ $("people").innerHTML=counselors.map(c=>{const n=advices.filter(x=>x.counselorId===c.id).length;return`<li><div><b>${esc(c.name)}</b>${n?`<a href="#pitacos" class="quiet">Ler ${howMany(n)}</a>`:"Nenhum pitaco ainda"}</div><button class="btn soft" data-drop="${c.id}">Remover</button></li>`}).join("");
  renderCompare(a);
+}
+function chip(p,news){const n=opinionsOn(p).length,f=news.filter(x=>x.suitorId===p.id).length;return n?`<span class="tally${f?" has-new":""}">${f?f+(f===1?" pitaco novo":" pitacos novos"):howMany(n)}</span>`:""}
+function renderNews(news){
+ $("badge").hidden=!news.length;$("badge").textContent=news.length;$("badge").setAttribute("aria-label",news.length+(news.length===1?" novo":" novos"));
+ const last=news.at(-1),p=last&&list.find(q=>q.id===last.suitorId);$("news").hidden=!p;if(!p)return;
+ $("news").innerHTML=`<span>${news.length===1?`<b>${esc(last.name)}</b> deu um pitaco sobre <b>${esc(p.name)}</b>`:`Você tem <b>${news.length} pitacos novos</b>`}</span><span class="go">Ler</span>`;
+}
+function renderFeed(){
+ if(!advices.length){$("feed").innerHTML=`<p>${counselors.length?"Ninguém opinou ainda. Quando um conselheiro der um pitaco, ele aparece aqui.":"Aqui aparecem as opiniões de quem você convidar. Chame alguém de confiança."}</p><a class="btn" href="#conselheiros">${counselors.length?"Convidar mais alguém":"Convidar conselheiro"}</a>`;return}
+ $("feed").innerHTML=list.map(p=>[p,opinionsOn(p).reverse()]).filter(([,o])=>o.length).sort(([,a],[,b])=>b[0].updatedAt.localeCompare(a[0].updatedAt))
+  .map(([p,o])=>`<article class="about-one"><button class="who" data-id="${p.id}">${flower(p,score(p))}<span><b>${esc(p.name)}</b><span>${tally(p)}</span></span><span class="go">Ver ficha</span></button><ul class="opinions">${o.map(x=>adviceHtml(x,shown.has(adviceKey(x)))).join("")}</ul></article>`).join("");
+}
+function go(focus){
+ const v=location.hash.slice(1);view=VIEWS.includes(v)?v:"jardim";document.body.dataset.view=view;
+ document.querySelectorAll("[data-go]").forEach(a=>a.dataset.go===view?a.setAttribute("aria-current","page"):a.removeAttribute("aria-current"));
+ ["card","editor","oracle"].forEach(d=>{returnTo=null;if($(d).open)$(d).close()});
+ readFeed();render();
+ if(focus){scrollTo(0,0);document.querySelector(`main [data-view="${view}"] h2[tabindex]`)?.focus({preventScroll:true})}
+}
+function readFeed(){if(view==="pitacos"){const n=unread();shown=new Set(n.map(adviceKey));markSeen(n)}else shown=new Set()}
+function openCard(p){
+ const o=opinionsOn(p).reverse(),fresh=new Set(unread().map(adviceKey)),s=score(p);markSeen(o);
+ $("cardTitle").textContent=p.name;$("cardFlower").innerHTML=flower(p,s);$("cardInfo").textContent=pts(s)+". "+statusName(p)+"."+(p.met?" Vocês se conheceram em: "+p.met+".":"");
+ const traits=(t,k,sg)=>`<section><h3>${t}</h3>${p[k].length?`<ul class="items">${p[k].map(i=>`<li><div>${esc(i.t)}</div><b>${sg}${i.w*3}</b></li>`).join("")}</ul>`:"<p>Nenhum ainda.</p>"}</section>`;
+ $("cardBody").innerHTML=`<section><h3>Pitacos</h3>${o.length?`<p>${tally(p)}</p><ul class="opinions">${o.map(x=>adviceHtml(x,fresh.has(adviceKey(x)))).join("")}</ul>`:'<p>Ninguém opinou ainda. <a href="#conselheiros">Convidar conselheiro</a></p>'}</section><div class="two">${traits("Prós","pros","+")}${traits("Contras","cons","−")}</div><section><h3>Notas do coração</h3><dl class="notes">${CRIT.map(([k,t])=>`<div><dt>${t}</dt><dd>${p.r[k]} de 5</dd></div>`).join("")}</dl></section>`;
+ $("cardEdit").onclick=()=>{$("card").close();open(p);returnTo=p.id};$("card").showModal();$("card").scrollTop=0;render();
 }
 function renderCompare(a){
  if(picked&&picked.length&&!a.some(p=>picked.includes(p.id)))picked=null;
@@ -37,19 +74,18 @@ function renderCompare(a){
   if(d&&wins.length)h+=`<p style="margin:0">Ganha em ${new Intl.ListFormat("pt-BR").format(wins)}.</p>`;
   const row=(t,f,show)=>{const v=c.map(f),m=Math.max(...v),dif=v.some(x=>x!==m);return`<tr><th scope="row">${t}</th>${c.map((p,i)=>`<td class="${dif&&v[i]===m?"best":""}"><span class="n">${show(v[i])}</span>${dif&&v[i]===m?' <span role="img" aria-label="melhor">♥</span>':""}</td>`).join("")}</tr>`};
   const items=(t,k,sg)=>`<tr><th scope="row">${t}</th>${c.map(p=>`<td>${p[k].length?`<ul>${[...p[k]].sort((x,y)=>y.w-x.w).map(i=>`<li>${esc(i.t)} <span class="n">(${sg}${i.w*3})</span></li>`).join("")}</ul>`:"Nenhum ainda"}</td>`).join("")}</tr>`;
-  h+=`<table style="--cols:${c.length}"><thead><tr><td></td>${c.map(p=>`<th scope="col">${flower(p,score(p))}${esc(p.name)}</th>`).join("")}</tr></thead><tbody>${row("Pontuação",score,pts)}${CRIT.map(([k,t])=>row(t,p=>p.r[k],v=>v+" de 5")).join("")}${items("Prós","pros","+")}${items("Contras","cons","−")}${c.some(p=>tally(p))?`<tr><th scope="row">Pitacos</th>${c.map(p=>`<td>${tally(p)||"Nenhum ainda"}</td>`).join("")}</tr>`:""}</tbody></table><button class="btn" id="ask">Deixar a flor decidir</button>`;
+  h+=`<table style="--cols:${c.length}"><thead><tr><td></td>${c.map(p=>`<th scope="col">${flower(p,score(p))}${esc(p.name)}</th>`).join("")}</tr></thead><tbody>${row("Pontuação",score,pts)}${CRIT.map(([k,t])=>row(t,p=>p.r[k],v=>v+" de 5")).join("")}${items("Prós","pros","+")}${items("Contras","cons","−")}${c.some(p=>tally(p))?`<tr><th scope="row">Pitacos</th>${c.map(p=>`<td>${tally(p)?`<button class="link" data-id="${p.id}">Ler ${howMany(opinionsOn(p).length)}</button>`:"Nenhum ainda"}</td>`).join("")}</tr>`:""}</tbody></table><button class="btn" id="ask">Deixar a flor decidir</button>`;
  }
  $("compare").innerHTML=h;
 }
 function open(p){
+ returnTo=null;
  isNew=!p;draft=p?structuredClone(p):clean({name:"x",color:COLORS[list.length%COLORS.length][0]});if(isNew)draft.name="";
  $("name").value=draft.name;$("met").value=draft.met;$("status").value=draft.status;
  $("del").hidden=isNew;$("del").textContent="Excluir";
  $("prosText").value=$("consText").value="";$("prosW").value=$("consW").value="1";
  document.querySelectorAll("#colors input").forEach(i=>i.checked=i.value===draft.color);
  CRIT.forEach(([k])=>$("r-"+k).value=draft.r[k]);
- const o=opinionsOn(draft);$("opinionsBox").hidden=!o.length;
- $("opinions").innerHTML=o.map(x=>`<li><b>${esc(x.name)}: ${STANCES[x.stance]}</b>${x.text?`<p>${esc(x.text)}</p>`:""}</li>`).join("");
  $("name").removeAttribute("aria-invalid");preview();items("pros");items("cons");$("editor").showModal();$("editor").scrollTop=0;
 }
 function preview(){
@@ -68,22 +104,26 @@ $("rates").innerHTML=CRIT.map(([k,t])=>`<label class="field rate">${t}<output id
 $("emptyFlower").innerHTML=$("guestFlower").innerHTML=flower({pros:[1,3,2,3,1,2].map(w=>({w})),cons:[{w:2}],color:COLORS[0][0]},"♥");
 
 $("new").onclick=()=>open();
-$("garden").onclick=$("compostList").onclick=e=>{const b=e.target.closest("[data-id]");if(b)open(list.find(p=>p.id===b.dataset.id))};
+$("garden").onclick=$("compostList").onclick=$("feed").onclick=e=>{const b=e.target.closest("[data-id]");if(b)openCard(list.find(p=>p.id===b.dataset.id))};
+$("news").onclick=()=>location.hash="pitacos";
+$("cardClose").onclick=()=>$("card").close();
+$("editor").addEventListener("close",()=>{const p=list.find(q=>q.id===returnTo);returnTo=null;if(p)openCard(p)});
+addEventListener("hashchange",()=>{if(!$("main").hidden)go(true)});
 $("form").addEventListener("input",e=>{const t=e.target;if(t.dataset.r)draft.r[t.dataset.r]=+t.value;else if(t.name==="color")draft.color=t.value;else if(["name","met","status"].includes(t.id))draft[t.id]=t.value;else return;preview()});
 $("form").addEventListener("click",e=>{const t=e.target;if(t.dataset.add){add(t.dataset.add);$(t.dataset.add+"Text").focus()}else if(t.dataset.rm){draft[t.dataset.rm].splice(+t.dataset.n,1);items(t.dataset.rm);preview();$(t.dataset.rm+"Text").focus()}});
 ["pros","cons"].forEach(k=>$(k+"Text").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();add(k)}}));
 $("form").onsubmit=async e=>{e.preventDefault();add("pros");add("cons");
  if(!draft.name.trim()){$("name").setAttribute("aria-invalid","true");$("name").focus();toastIn("Dê um nome ou apelido para salvar.");return}
  $("submit").disabled=true;
- try{const p=(await api("PUT","suitors/"+draft.id,draft)).suitor;put([p]);$("editor").close();render();toast(p.name+(isNew?" entrou no jardim.":": alterações salvas."))}
+ try{const p=(await api("PUT","suitors/"+draft.id,draft)).suitor;put([p]);returnTo=null;$("editor").close();render();toast(p.name+(isNew?" entrou no jardim.":": alterações salvas."))}
  catch(x){toastIn(x.message)}finally{$("submit").disabled=false}};
 function toastIn(m){$("edScore").textContent=m;$("editor").scrollTop=0}
 $("cancel").onclick=()=>$("editor").close();
 $("del").onclick=async()=>{if($("del").textContent==="Excluir"){$("del").textContent="Excluir de vez?";return}$("del").disabled=true;
- try{await api("DELETE","suitors/"+draft.id);list=list.filter(p=>p.id!==draft.id);$("editor").close();render();toast(draft.name+" foi excluído do jardim.")}
+ try{await api("DELETE","suitors/"+draft.id);list=list.filter(p=>p.id!==draft.id);advices=advices.filter(x=>x.suitorId!==draft.id);$("editor").close();render();toast(draft.name+" foi excluído do jardim.")}
  catch(x){toastIn(x.message)}finally{$("del").disabled=false}};
 $("compare").addEventListener("change",e=>{if(e.target.type!=="checkbox")return;const id=e.target.value;picked=(picked||[]).filter(x=>x!==id&&list.some(p=>p.id===x&&p.status!=="fora"));if(e.target.checked)picked.push(id);renderCompare(active());const f=document.querySelector(`#compare input[value="${id}"]`);if(f)f.focus()});
-$("compare").addEventListener("click",e=>{if(e.target.id!=="ask")return;names=active().filter(p=>picked.includes(p.id)).map(p=>p.name);petals=8+Math.floor(Math.random()*6);turn=Math.floor(Math.random()*names.length);$("say").textContent="Pense com carinho…";$("pluck").hidden=false;drawOracle();$("oracle").showModal()});
+$("compare").addEventListener("click",e=>{const b=e.target.closest("[data-id]");if(b)return openCard(list.find(p=>p.id===b.dataset.id));if(e.target.id!=="ask")return;names=active().filter(p=>picked.includes(p.id)).map(p=>p.name);petals=8+Math.floor(Math.random()*6);turn=Math.floor(Math.random()*names.length);$("say").textContent="Pense com carinho…";$("pluck").hidden=false;drawOracle();$("oracle").showModal()});
 let total=0;
 function drawOracle(){if($("oracle").open===false)total=petals;const w=clamp(150/total,9,17);$("orFlower").innerHTML=`<svg viewBox="-64 -64 128 128" aria-hidden="true">${Array.from({length:petals},(_,i)=>`<ellipse transform="rotate(${360/total*i})" cy="-34" rx="${w}" ry="24" fill="#c2185b" stroke="#470a33" stroke-width="1.6"/>`).join("")}<circle r="18" fill="#ffcb3d" stroke="#470a33" stroke-width="1.6"/></svg>`}
 $("pluck").onclick=()=>{if(petals<1)return;petals--;const n=names[turn++%names.length];$("say").textContent=petals?n+"…":"A flor escolheu "+n+"!";drawOracle();if(!petals){$("pluck").hidden=true;$("orClose").focus()}};
@@ -119,7 +159,12 @@ async function start(){
   if(own){$("login").href="/auth/google";$("login").textContent="Entrar com Google"}else $("login").href=loginUrl+"/?redirect="+encodeURIComponent(location.origin+"/");
   const d=await api("GET","suitors");({suitors:list,advices,counselors}=d);
   if(own&&!d.name){$("naming").hidden=false;return}
-  $("new").hidden=$("main").hidden=$("foot").hidden=false;render();
+  $("nav").hidden=$("main").hidden=$("foot").hidden=false;go(false);
  }catch(e){if(e.status===401)$("guest").hidden=false;else{$("failedText").textContent=e.message;$("failed").hidden=false}}
 }
+async function refresh(){
+ if(document.hidden||$("main").hidden||document.querySelector("dialog[open]"))return;
+ try{const d=await request("GET","suitors");if(document.querySelector("dialog[open]"))return;({suitors:list,advices,counselors}=d);const before=shown;readFeed();before.forEach(k=>shown.add(k));render()}catch(e){}
+}
+document.addEventListener("visibilitychange",refresh);
 start();

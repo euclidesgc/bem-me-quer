@@ -132,7 +132,7 @@ function openStore(path) {
   const insertCounselor = db.prepare('INSERT INTO counselors (id, user_id, owner_name, name, token_hash) VALUES (?, ?, ?, ?, ?)');
   const removeCounselor = db.prepare('DELETE FROM counselors WHERE user_id = ? AND id = ?');
   const advicesOf = db.prepare(`
-    SELECT a.suitor_id AS suitorId, a.counselor_id AS counselorId, c.name, a.stance, a.text
+    SELECT a.suitor_id AS suitorId, a.counselor_id AS counselorId, c.name, a.stance, a.text, a.updated_at AS updatedAt
     FROM advices a JOIN counselors c ON c.id = a.counselor_id
     WHERE a.user_id = ? ORDER BY a.updated_at
   `);
